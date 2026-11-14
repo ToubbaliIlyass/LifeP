@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { clockText, firstStart, focusedMs, isRunning, pauseFocus, sessionsOf, spentText, startFocus } from './focus'
+import { cancelFocus, clockText, firstStart, focusedMs, isRunning, pauseFocus, sessionsOf, spentText, startFocus } from './focus'
 
 const t = (hhmm: string, sec = 0) => `2026-11-13T${hhmm}:${String(sec).padStart(2, '0')}.000Z`
 
@@ -49,4 +49,12 @@ test('the clock reads as a person would', () => {
   assert.equal(spentText(12 * 60_000), '12 min')
   assert.equal(spentText(65 * 60_000), '1 h 5 min')
   assert.equal(spentText(120 * 60_000), '2 h')
+})
+
+test('cancelling drops only the stretch that is running, as if it never began', () => {
+  const done = [{ start: t('09:00'), end: t('09:30') }]
+  assert.deepEqual(cancelFocus([...done, { start: t('10:00') }]), done)
+  assert.deepEqual(cancelFocus([{ start: t('10:00') }]), [])
+  assert.deepEqual(cancelFocus(done), done, 'paused: nothing to cancel')
+  assert.deepEqual(cancelFocus([]), [])
 })

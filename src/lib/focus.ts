@@ -51,6 +51,11 @@ export function pauseFocus(sessions: FocusSession[], now: string): FocusSession[
   return [...sessions.slice(0, -1), { start: last.start, end: ms(now) >= ms(last.start) ? now : last.start }]
 }
 
+/** Cancels the running stretch as if it never began (a misclick); earlier stretches stay. Not running: nothing changes. */
+export function cancelFocus(sessions: FocusSession[]): FocusSession[] {
+  return isRunning(sessions) ? sessions.slice(0, -1) : sessions
+}
+
 /** Milliseconds worked, counting a running stretch up to `nowMs`. */
 export function focusedMs(sessions: FocusSession[], nowMs: number): number {
   let total = 0

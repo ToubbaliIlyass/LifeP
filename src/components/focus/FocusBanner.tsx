@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Check, Pause } from 'lucide-react'
+import { Check, Pause, X } from 'lucide-react'
 import { AnalogClock } from './AnalogClock'
 import { clockText, firstStart, focusedMs } from '@/lib/focus'
 import type { Todo } from '@/lib/todos'
@@ -20,7 +20,7 @@ const at = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: 'numeri
  */
 export function FocusBanner({ todo, date }: { todo: Todo; date: string }) {
   const { todos, lists } = useTodos()
-  const { open, pause, finish } = useFocus()
+  const { open, pause, cancel, finish } = useFocus()
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000)
@@ -52,6 +52,15 @@ export function FocusBanner({ todo, date }: { todo: Todo; date: string }) {
           </span>
         </button>
         <div className="flex shrink-0 items-center gap-2 max-md:w-full">
+          <button
+            type="button"
+            onClick={() => cancel(todo)}
+            aria-label="Cancel focus"
+            title="Cancel: throw away this stretch"
+            className="inline-flex h-10 shrink-0 items-center justify-center rounded-full px-2.5 text-muted-foreground transition hover:bg-foreground/[0.07] hover:text-foreground active:scale-95 max-md:h-11 max-md:w-11 max-md:px-0"
+          >
+            <X className="h-4 w-4" strokeWidth={2.5} />
+          </button>
           <button
             type="button"
             onClick={() => pause(todo)}

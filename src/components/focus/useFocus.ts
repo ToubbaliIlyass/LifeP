@@ -22,11 +22,14 @@ export function useFocus() {
 
   const pause = useCallback((todo: Todo) => focusAction(todo, 'pause'), [focusAction])
 
+  /** Throws away the stretch that is running, for a misclick. Undoable. */
+  const cancel = useCallback((todo: Todo) => focusAction(todo, 'cancel'), [focusAction])
+
   /** Ticks it done, which ends the stretch that was running. */
   const finish = useCallback((todo: Todo) => {
     focusAction(todo, 'pause')
     toggle(todo)
   }, [focusAction, toggle])
 
-  return { running, open, start, pause, finish }
+  return { running, open, start, pause, cancel, finish }
 }
