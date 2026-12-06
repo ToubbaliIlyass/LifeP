@@ -443,6 +443,8 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
         name: title, date: when ?? todayStr(), time: time ?? undefined, duration: minutes ?? 60,
         location: e?.location ?? d.location ?? '', frequency: repeats ?? 'once',
         daysOfWeek: e?.repeatDays ?? undefined, until: e?.until ?? undefined,
+        // Made inside a project or area (or named with "/list"): it belongs there.
+        listId: named?.id ?? d.listId ?? undefined,
       })), true)
       return
     }

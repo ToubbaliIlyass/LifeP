@@ -1,5 +1,5 @@
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
-import { createNode } from '@/lib/graph/queries'
+import { createEdge, createNode, getNodeById } from '@/lib/graph/queries'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -12,7 +12,8 @@ const FREQUENCIES = new Set(['once', 'daily', 'weekdays', 'weekly'])
  * Today and Upcoming show it above the day's list. Made by hand here, so it
  * is written straight away; the assistant's are queued only when they repeat.
  *
- * Body: { name, date, time?, duration?, location?, frequency?, daysOfWeek?, until? }
+ * Body: { name, date, time?, duration?, location?, frequency?, daysOfWeek?, until?, listId? }
+ * `listId`: the project or area it belongs to.
  */
 export async function POST(request: Request) {
   const user = await getCurrentUser()
@@ -37,5 +38,7 @@ export async function POST(request: Request) {
     ...(frequency === 'weekdays' ? { daysOfWeek: [1, 2, 3, 4, 5] } : {}),
     ...(frequency !== 'once' && typeof body.until === 'string' && DATE.test(body.until) ? { until: body.until } : {}),
   })
+  const list = typeof body.listId === 'number' ? await getNodeById(user.id, body.listId) : undefined
+  if (list && (list.type === 'Project' || list.type === 'Goal')) await createEdge(user.id, node.id, list.id, 'part-of')
   return Response.json({ ok: true, id: node.id })
 }

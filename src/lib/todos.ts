@@ -135,6 +135,8 @@ export interface DayEvent {
   snoozedUntil?: string | null
   /** How this day's showing up went; null while it is still on the list. See src/lib/event-status.ts. */
   status?: EventStatus | null
+  /** The project or area it belongs to, when it does. */
+  listId?: number | null
 }
 
 export interface TodosPayload {
@@ -377,6 +379,7 @@ export function buildTodos({
       remindBefore: reminderFields(p).remindBefore,
       snoozedUntil: reminderFields(p).snoozedUntil,
       status: statusOn(p, day),
+      listId: containerOf(n.id, edges, kindById),
     }
   }
   for (let i = 0; i <= UPCOMING_DAYS; i++) {

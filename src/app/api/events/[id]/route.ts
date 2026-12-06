@@ -2,6 +2,7 @@ import { applyReminderChanges } from '@/lib/reminders'
 import { nowFor } from '@/lib/reminders-server'
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
 import { deleteNode, getNodeById, updateNode } from '@/lib/graph/queries'
+import { relink } from '@/lib/graph/relink'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -18,7 +19,8 @@ async function event(request: Request, params: Promise<{ id: string }>) {
 
 /**
  * Changes an event, in the editor's words: { name, date, time, duration,
- * location, frequency, daysOfWeek, until }. Only what is sent is touched; an empty
+ * location, frequency, daysOfWeek, until, listId }. `listId` is the project or
+ * area it belongs to, or null for none. Only what is sent is touched; an empty
  * time or place takes it away.
  */
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -57,6 +59,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   applyReminderChanges(p, body, await nowFor(user.id, body))
 
   await updateNode(user.id, node.id, p)
+  // The project or area it belongs to, as a to-do does: an edge (src/lib/graph/relink.ts).
+  if ('listId' in body) {
+    const ok = await relink(user.id, node.id, typeof body.listId === 'number' ? body.listId : null, ['Project', 'Goal'])
+    if (!ok) return Response.json({ error: 'List not found' }, { status: 404 })
+  }
   return Response.json({ ok: true })
 }
 

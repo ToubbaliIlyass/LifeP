@@ -403,12 +403,11 @@ export function TodoEditor({
             <Repeat className={`w-[15px] h-[15px] ${todo.repeats ? 'text-emerald-600 dark:text-emerald-400' : ''}`} />
             <span className="truncate">{todo.repeats ? repeatLabel(todo.repeats) : 'Repeat'}</span>
           </button>
-          {!isEvent && (
-            <button type="button" className={`${pill(false)} ${hide(false)}`} onClick={(e) => onPop('move', e.currentTarget)}>
-              <ArrowRight className="w-[15px] h-[15px]" />
-              <span className="truncate">{list ? list.title || 'Untitled' : isTask ? 'Inbox' : 'No list'}</span>
-            </button>
-          )}
+          {/* An event can belong to a project or area too; it is never in the Inbox. */}
+          <button type="button" className={`${pill(false)} ${hide(false)}`} onClick={(e) => onPop('move', e.currentTarget)}>
+            <ArrowRight className="w-[15px] h-[15px]" />
+            <span className="truncate">{list ? list.title || 'Untitled' : isTask ? 'Inbox' : 'No list'}</span>
+          </button>
           {onSkip && !isDraft && (
             <button type="button" className={`${pill(false)} ${hide(false)}`} onClick={() => { onSkip(); onClose() }}>
               <SkipForward className="w-[15px] h-[15px]" />

@@ -662,13 +662,25 @@ export function TodoView({
    * With `settle` (Today), each one can be marked as gone to or not, which takes
    * it off the day. Not going is never marked as a failure: no red, no count.
    */
-  const eventRows = (items: DayEvent[], settle = false) => items.length > 0 && (
+  /** A project's or area's events: the next time each one is on, from today, nearest first. */
+  const listEvents = (l: TodoList) => {
+    const next = new Map<number, DayEvent>()
+    for (const e of events) {
+      if (e.listId !== l.id || e.date < today || e.status) continue
+      const had = next.get(e.id)
+      if (!had || e.date < had.date) next.set(e.id, e)
+    }
+    const items = [...next.values()].sort((a, b) => a.date.localeCompare(b.date) || (a.time ?? '99').localeCompare(b.time ?? '99'))
+    return eventRows(items, false, true)
+  }
+  const eventRows = (items: DayEvent[], settle = false, withDay = false) => items.length > 0 && (
     <ul className="my-2 -mx-2 rounded-md bg-foreground/[0.05] px-2 py-1.5 text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] leading-[19px] max-md:leading-6 max-md:py-2">
       {items.map((e) => {
         const key = `${e.id}:${e.date}`
         return (
           <li key={key} onClick={(ev) => setPop({ kind: 'event', rect: ev.currentTarget.getBoundingClientRect(), event: e })} className="group/ev relative flex items-baseline gap-1.5 cursor-pointer hover:text-primary-ink">
             <span className="w-[3px] h-[11px] self-center shrink-0 rounded-full bg-sky-500/70" />
+            {withDay && <span className="shrink-0 font-medium text-sky-700 dark:text-sky-400">{relDate(e.date, today)}</span>}
             {e.time && <span className="shrink-0 tabular-nums font-medium text-sky-700 dark:text-sky-400">{e.time}</span>}
             <span className="min-w-0 [overflow-wrap:anywhere]">{e.title}</span>
             {e.location && <span className="min-w-0 [overflow-wrap:anywhere] text-muted-foreground">· {e.location}</span>}
@@ -1123,6 +1135,7 @@ export function TodoView({
           </header></div>
           {facts(lists.find((l) => l.id === list.areaId) ?? null)}
           {notes}
+          {listEvents(list)}
           {tagBar(all.filter((t) => !t.done))}
           {openOnes.length === 0 && logged.length === 0 && list.headings.length === 0 && empty('An empty project.', 'Press N to add the first step — or tell the assistant what it takes.')}
           {/* What has no heading first, then each heading with its own. */}
@@ -1225,6 +1238,7 @@ export function TodoView({
         </header></div>
         {facts(null)}
         {notes}
+        {listEvents(list)}
         {tagBar(own)}
         {projects.length > 0 && (
           <ul className={own.length ? 'mb-4' : ''}>
