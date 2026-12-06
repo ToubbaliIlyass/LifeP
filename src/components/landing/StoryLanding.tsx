@@ -264,7 +264,7 @@ export function StoryLanding() {
   const dark = F.dark || F.dv.grow > 0.6 || whyActive
   const it = lt - 2.15
   const fadeUp = (t0: number) => { const p = eo((it - t0) / 0.6); return { opacity: p, transform: `translateY(${((1 - p) * 14).toFixed(1)}px)` } }
-  const heroLine = 'Say it. Do it. Become it.'
+  const heroLine = 'Say it. Plan it. Do it.'
   const heroWords = heroLine.split(' ')
   const inStory = sp > 0 && sp < 1
 
@@ -328,7 +328,7 @@ export function StoryLanding() {
                 })}
               </h1>
               <p style={{ ...fadeUp(1.75), margin: '16px 0 0', maxWidth: 540, fontSize: 'clamp(16px,1.6vw,19px)', lineHeight: 1.5, color: '#4a4a48', textWrap: 'pretty' }}>
-                A calm to-do list you talk to. It plans your day, learns when you really get things done, and shows you who you’re becoming.
+                A calm to-do list you talk to. It plans your day around your life, and learns when, and for how long, you really get things done.
               </p>
               <div style={{ ...fadeUp(1.9), display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 24 }}>
                 <a href="/app" className="hover:opacity-[.88]" style={BTN_DARK}>Open Acture</a>

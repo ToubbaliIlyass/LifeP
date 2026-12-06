@@ -108,7 +108,7 @@ export const FAQ = [
   { q: 'Where does my stuff go?', a: 'Your lists live in Acture’s own database. What you say or attach is sent to an AI model to be read, and that is all it is used for.' },
   { q: 'Will it buzz my phone?', a: 'If you want it to. Turn notifications on in Settings and reminders reach that device even with Acture closed. On an iPhone, add Acture to the Home Screen first. Without it, reminders show while Acture is open.' },
   { q: 'Is there an app?', a: 'Yes, and it is the same Acture. Install it from Chrome, on a computer or an Android phone: its own icon and window, straight to your lists. No store, and it keeps itself up to date.' },
-  { q: 'Is it a game now?', a: 'No. Tuck is the only reward: a small mole who notices what you finish. You can name who you’re becoming, and every to-do you finish counts as a vote for them. No points to lose, nobody to beat, and a missed day takes nothing away.' },
+  { q: 'Is it a game?', a: 'No. Tuck is the only reward: a small mole who notices what you finish. No points, no streaks to lose, nobody to beat.' },
   { q: 'Who can use it?', a: 'Right now it is a private instance: you sign in with a Google account that has been let in. It is free while it is being built.' },
 ]
 
@@ -119,7 +119,7 @@ export const CHAPTERS = [
   { k: '03 · Plan', l: 'It finds the time', h: 'It finds the time.', p: 'Plan my day gives everything left a time, around your classes, shifts and prayers. A time you set yourself never moves.' },
   { k: '04 · Learn', l: 'It learns', h: 'It learns your real day.', p: 'Planned the gym for 7:00, went at seven in the evening, every time? It noticed. Tomorrow’s plan follows you.' },
   { k: '05 · Evening', l: 'The check-in', h: 'Once a day, it asks how it went.', p: 'Two minutes of talking teaches it more than a week of clicks.' },
-  { k: '06 · The list', l: 'The list', h: 'Still a really good list.', p: 'Projects with headings, habits with streaks, deadlines apart from the day. Keyboard-first, or just start typing.' },
+  { k: '06 · The list', l: 'The list', h: 'Still a really good list.', p: 'Areas and projects with headings, to-dos that repeat, deadlines apart from the day. Keyboard-first, or just start typing.' },
   { k: '07 · Yours', l: 'Make it yours', h: 'Nine palettes. Light or dark.', p: 'And the five prayers on Today, if you want them, worked out on your device from where you are.' },
   { k: '08 · Everywhere', l: 'Every device', h: 'Install it from Chrome.', p: 'On your computer or your Android phone. Its own icon, its own window, always up to date.', devices: true },
 ] as const
@@ -232,9 +232,6 @@ export function frame(W: number, VH: number, sp: number, introT: number, heroH: 
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}><Icon n="checks" size={13} />1/3</span>
     </span>
   )
-  const flame = (col: string) => (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 11.5, color: col }}><Icon n="flame" size={13} color={col} />12</span>
-  )
   const rows: Row[] = [
     { key: 'hana', t: 'Reply to Hana', show: true, hl: false, done: true, chip: '', planned: false },
     { key: 'ml', t: 'Review ML notes', show: true, tag: 'school', post: notesPost(th.mute), chip: walk ? 'Tomorrow' : pML ? '09:30' : '', planned: true, hl: c === 5 && walk, done: false },
@@ -244,7 +241,7 @@ export function frame(W: number, VH: number, sp: number, introT: number, heroH: 
     { key: 'lab', t: 'Lab report', show: R1, hl: c === 1 && R1, chip: pLab ? '16:00' : '', planned: true, due: 'Thu', done: false },
     { key: 'asr', t: 'Asr', show: true, hl: false, chip: '16:40', planned: false, done: false },
     { key: 'flights', t: 'Book flights', show: R2, hl: c === 2 && R2, chip: pFl ? '17:00' : '', planned: true, done: false },
-    { key: 'gym', t: 'Gym', show: gymShow, chip: gymLearned ? '19:15' : '07:00', planned: true, hl: c === 4 && gymLearned, post: flame(dark ? '#fbbf24' : '#d97706'), done: false },
+    { key: 'gym', t: 'Gym', show: gymShow, chip: gymLearned ? '19:15' : '07:00', planned: true, hl: c === 4 && gymLearned, post: <Icon n="repeat" size={13} color={th.mute} />, done: false },
     { key: 'walk', t: 'Walk', show: walk, done: true, hl: c === 5 && walk, chip: '', planned: false },
   ]
   // In the intro, the rows arrive one after another.
