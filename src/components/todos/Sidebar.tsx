@@ -461,7 +461,7 @@ export function Sidebar({
             return (
               <div key={a.id}>
                 <div className="group/area relative mt-3">
-                  <a href={`#${target}`} onClick={follow(target)} {...menuProps(a)} aria-current={view === target ? 'page' : undefined} className={rowClass(target, `font-bold pr-9 max-md:pr-12 ${hintClass(a)}`)} {...base} {...dnd}
+                  <a href={`#${target}`} onClick={follow(target)} {...menuProps(a)} aria-current={view === target ? 'page' : undefined} className={rowClass(target, `font-bold pr-9 max-md:pr-12 ${view === target || over === target ? '' : 'group-hover/area:bg-foreground/[0.04]'} ${hintClass(a)}`)} {...base} {...dnd}
                     onDragOver={(e) => { springOpen(a.id); dnd.onDragOver(e) }}>
                     <Square className="w-4 h-4 shrink-0 text-muted-foreground" />
                     {nameOf(a, 'Untitled area')}
@@ -475,8 +475,8 @@ export function Sidebar({
                       aria-expanded={!closed}
                       aria-label={`${closed ? 'Show' : 'Hide'} the projects in ${a.title || 'Untitled area'}`}
                       title={closed ? 'Show projects' : 'Hide projects'}
-                      // The row's own height on a desktop, a 44px square on a phone; quiet until the row is hovered, unless folded.
-                      className={`absolute right-1 top-1/2 -translate-y-1/2 grid place-items-center w-7 h-7 max-md:w-11 max-md:h-11 rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] focus-visible:opacity-100 ${closed ? '' : 'md:opacity-0 md:group-hover/area:opacity-100'}`}
+                      // The row's full height, with no box of its own: it sits on the row's hover and only darkens. Quiet until the row is hovered, unless folded.
+                      className={`absolute inset-y-0 right-0 grid place-items-center w-9 max-md:w-12 rounded-r-md outline-none text-muted-foreground hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground ${closed ? '' : 'md:opacity-0 md:group-hover/area:opacity-100'}`}
                     >
                       <ChevronRight className={`w-4 h-4 transition-transform duration-200 motion-reduce:transition-none ${closed ? '' : 'rotate-90'}`} />
                     </button>
