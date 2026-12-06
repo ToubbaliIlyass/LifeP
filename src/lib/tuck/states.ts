@@ -150,5 +150,3 @@ export const LEVEL_AT = { sprout: 10, bloom: 100 } as const
 export function levelFor(finished: number): TuckLevel {
   return finished >= LEVEL_AT.bloom ? 'bloom' : finished >= LEVEL_AT.sprout ? 'sprout' : 'seed'
 }
-
-export const isTuckState = (s: string): s is TuckState => (TUCK_STATES as readonly string[]).includes(s)

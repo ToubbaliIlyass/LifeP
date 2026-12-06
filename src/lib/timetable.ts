@@ -18,11 +18,6 @@ export const SNAP = 15
 export const DAY_START = 0
 export const DAY_END = 24
 
-export const toMinutes = (hhmm: string) => {
-  const [h, m] = hhmm.split(':').map(Number)
-  return h * 60 + m
-}
-
 export const toClock = (minutes: number) => {
   const m = Math.max(0, Math.min(24 * 60 - 1, Math.round(minutes)))
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`

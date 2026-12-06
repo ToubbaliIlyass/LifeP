@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { hoursFor, layout, timeAt, toClock, toMinutes } from './timetable'
+import { hoursFor, layout, timeAt, toClock } from './timetable'
+import { toMinutes } from './schedule'
 
 const at = (from: string, to: string, id = from) => ({ id, start: toMinutes(from), end: toMinutes(to) })
 

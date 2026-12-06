@@ -4,7 +4,7 @@ import { answersOf, worthAsking } from '@/lib/how-long'
 import { blockOccursOn, firmnessOf } from '@/lib/sessions'
 import { statusOn, type EventStatus } from '@/lib/event-status'
 import { displayName } from '@/lib/graph/naming'
-import { toMinutes } from '@/lib/schedule'
+import { minutesToTime, toMinutes } from '@/lib/schedule'
 import { doneDatesOf, prayerKeyOf, type PrayerTime } from '@/lib/prayers'
 
 /**
@@ -168,11 +168,6 @@ export function reminderFields(p: Record<string, unknown>) {
   }
 }
 
-function minutesToTime(total: number): string {
-  const wrapped = ((total % 1440) + 1440) % 1440
-  return `${String(Math.floor(wrapped / 60)).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`
-}
-
 function checklistOf(v: unknown): ChecklistItem[] {
   if (!Array.isArray(v)) return []
   return v.flatMap((c, i) => {
@@ -190,6 +185,17 @@ function headingsOf(v: unknown): Heading[] {
     if (typeof item.id !== 'string' || typeof item.title !== 'string') return []
     return [{ id: item.id, title: item.title, ...(typeof item.note === 'string' ? { note: item.note } : {}) }]
   })
+}
+
+/** "daily" | "weekdays" | "weekly" as the recurrence a node stores; weekly repeats on `day`'s weekday. */
+export function recurrenceFor(repeats: unknown, day: string, days?: unknown): { frequency: string; daysOfWeek?: number[] } | null {
+  // "every tue and thu": the days said, rather than the one the to-do starts on.
+  const said = Array.isArray(days) ? days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6) : []
+  if (repeats === 'weekly' && said.length) return { frequency: 'weekly', daysOfWeek: said }
+  if (repeats === 'daily') return { frequency: 'daily' }
+  if (repeats === 'weekdays') return { frequency: 'weekdays', daysOfWeek: [1, 2, 3, 4, 5] }
+  if (repeats === 'weekly') return { frequency: 'weekly', daysOfWeek: [new Date(day + 'T00:00:00').getDay()] }
+  return null
 }
 
 /** The weekdays a rule comes back on, in the same terms as isDueOn (src/lib/date.ts). */
@@ -215,6 +221,9 @@ export function containerOf(nodeId: number, edges: Edge[], kindById: Map<number,
   }
   return area
 }
+
+/** The node types buildTodos reads: what its callers load, so the rest (learning records above all) stays unread. */
+export const TODO_TYPES = ['Task', 'Project', 'Goal', 'Event', 'TimeBlock']
 
 export function buildTodos({
   date,

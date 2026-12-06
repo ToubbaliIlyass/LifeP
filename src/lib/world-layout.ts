@@ -205,17 +205,6 @@ export function pathLayout(votes: Vote[], seeds: number[] = []): PathLayout {
   return { line, stones, trees, lanterns, end }
 }
 
-/** A point on the centre line, and the way it is heading. For the camera. */
-export function pathPoint(line: Float32Array, s: number): { p: V3; heading: number } {
-  const n = line.length / 2
-  const k = Math.min(n - 1.001, Math.max(0, s / PATH_STEP))
-  const i = Math.floor(k), t = k - i
-  return {
-    p: [line[i * 2] + (line[i * 2 + 2] - line[i * 2]) * t, 0, line[i * 2 + 1] + (line[i * 2 + 3] - line[i * 2 + 1]) * t],
-    heading: heading(s),
-  }
-}
-
 // ── City ──────────────────────────────────────────────────────────────
 
 export const BLOCK = 10

@@ -7,23 +7,13 @@ import { markArchived } from '@/lib/archive-server'
 import { prayerTimesFor } from '@/lib/prayers'
 import { ensurePrayerTasks } from '@/lib/prayers-server'
 import { DEFAULT_TASK_MINUTES } from '@/lib/schedule'
-import { buildTodos } from '@/lib/todos'
-import { todayStr } from '@/lib/date'
+import { buildTodos, recurrenceFor, TODO_TYPES } from '@/lib/todos'
+import { clockFor } from '@/lib/clock-server'
 import { setTaskTime } from '@/lib/task-time'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const day = (v: unknown) => (typeof v === 'string' && DATE.test(v) ? v : null)
 
-/** "daily" | "weekdays" | "weekly" as the recurrence a node stores; weekly repeats on `day`'s weekday. */
-function recurrenceFor(repeats: unknown, day: string, days?: unknown): { frequency: string; daysOfWeek?: number[] } | null {
-  // "every tue and thu": the days said, rather than the one the to-do starts on.
-  const said = Array.isArray(days) ? days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6) : []
-  if (repeats === 'weekly' && said.length) return { frequency: 'weekly', daysOfWeek: said }
-  if (repeats === 'daily') return { frequency: 'daily' }
-  if (repeats === 'weekdays') return { frequency: 'weekdays', daysOfWeek: [1, 2, 3, 4, 5] }
-  if (repeats === 'weekly') return { frequency: 'weekly', daysOfWeek: [new Date(day + 'T00:00:00').getDay()] }
-  return null
-}
 
 /**
  * Every list the app shows, from one read of the graph.
@@ -43,7 +33,7 @@ export async function GET(request: Request) {
   const zone = zoneFor(new URL(request.url).searchParams.get('tz'), settings.timeZone, settings.timeZoneOverride)
   const date = clockIn(zone).date
 
-  const read = await Promise.all([getNodes(user.id), getEdges(user.id)])
+  const read = await Promise.all([getNodes(user.id, { types: TODO_TYPES }), getEdges(user.id)])
   const edges = read[1]
 
   // The five are to-dos with a time worked out for the day; the to-dos
@@ -107,7 +97,9 @@ export async function POST(request: Request) {
   if (!title) return Response.json({ error: 'A to-do needs a title' }, { status: 400 })
 
   const tags = Array.isArray(body.tags) ? body.tags.filter((t): t is string => typeof t === 'string') : []
-  const recurrence = recurrenceFor(body.repeats, day(body.when) ?? todayStr(), body.repeatDays)
+  // The user's day, not the server's (UTC), for a to-do given no day of its own.
+  const today = (await clockFor(user.id, body.tz)).date
+  const recurrence = recurrenceFor(body.repeats, day(body.when) ?? today, body.repeatDays)
   const node = await createNode(user.id, 'Task', {
         name: title,
         status: 'todo',
@@ -127,7 +119,7 @@ export async function POST(request: Request) {
 
   // A time given while typing it in: placed on its day (today, if it had none).
   if (kind !== 'routine' && typeof body.time === 'string' && /^\d{2}:\d{2}$/.test(body.time) && body.someday !== true) {
-    await setTaskTime(user.id, node.id, day(body.when) ?? todayStr(), { time: body.time, minutes: typeof body.minutes === 'number' ? body.minutes : null })
+    await setTaskTime(user.id, node.id, day(body.when) ?? today, { time: body.time, minutes: typeof body.minutes === 'number' ? body.minutes : null })
   }
 
   const list = typeof body.listId === 'number' ? await getNodeById(user.id, body.listId) : undefined

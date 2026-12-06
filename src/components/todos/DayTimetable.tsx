@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, MapPin, Moon } from 'lucide-react'
 import type { DayEvent, Todo } from '@/lib/todos'
-import { DEFAULT_MINUTES, SNAP, hoursFor, layout, timeAt, toClock, toMinutes } from '@/lib/timetable'
+import { DEFAULT_MINUTES, SNAP, hoursFor, layout, timeAt, toClock } from '@/lib/timetable'
+import { toMinutes } from '@/lib/schedule'
 import { wallNow } from '@/lib/wallclock'
 import { TodoCheck } from './parts'
 

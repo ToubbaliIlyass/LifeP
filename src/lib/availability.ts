@@ -1,4 +1,4 @@
-import { getNodes, getEdges, getNodeById, createNode, updateNode, deleteNode } from '@/lib/graph/queries'
+import { getNodes, getEdges, createNode, updateNode, deleteNode } from '@/lib/graph/queries'
 import { todayStr, addDays } from '@/lib/date'
 import { fromMinutes, toMinutes, type BusyInterval } from '@/lib/schedule'
 import { daysLabel } from '@/lib/days'
@@ -126,11 +126,6 @@ const CLUSTER_WINDOW_MINUTES = 45
 /** An hour needs at least this net score to count as a good time. */
 const MIN_HOUR_SCORE = 2
 
-export function nowMinutes(): number {
-  const d = new Date()
-  return d.getHours() * 60 + d.getMinutes()
-}
-
 export function dowOf(date: string): number {
   return new Date(date + 'T00:00:00').getDay()
 }
@@ -202,19 +197,6 @@ export async function forgetDone(
   } catch {
     // A side effect, like recordSignal.
   }
-}
-
-function nameOf(p: Record<string, unknown>, fallback: string): string {
-  return typeof p.name === 'string' ? p.name : typeof p.title === 'string' ? p.title : fallback
-}
-
-/** The Task a time block is for, if it is for anything. */
-export async function blockSource(userId: number, blockId: number) {
-  const edge = (await getEdges(userId, { sourceId: blockId, type: 'scheduled-for' }))[0]
-  if (!edge) return null
-  const node = await getNodeById(userId, edge.targetId)
-  if (!node) return null
-  return { id: node.id, type: node.type, name: nameOf(node.properties as Record<string, unknown>, `${node.type} #${node.id}`) }
 }
 
 /** Start minute of the block that put this item on this date, if there is one. */

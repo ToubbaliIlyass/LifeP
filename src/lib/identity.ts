@@ -1,5 +1,5 @@
 import type { Edge, Node } from '@/lib/db/schema'
-import { addDays } from '@/lib/date'
+import { daysBetween } from '@/lib/todo-views'
 import { clockIn } from '@/lib/clock'
 import { doneDatesOf, prayerKeyOf } from '@/lib/prayers'
 
@@ -202,11 +202,6 @@ export function collectVotes(args: Parameters<typeof collectEvidence>[0]): Vote[
 const titleOf = (p: Record<string, unknown>) =>
   (typeof p.name === 'string' && p.name.trim() ? p.name : typeof p.title === 'string' ? p.title : '').trim() || 'A to-do'
 
-function daysBetween(from: string, to: string): number {
-  const a = Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10))
-  const b = Date.UTC(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8, 10))
-  return Math.round((b - a) / 86_400_000)
-}
 
 /** The counts the screen shows beside each identity: all time, and the last seven days. */
 export function tally(
@@ -227,9 +222,6 @@ export function tally(
     everyday: { votes: all[ordered.length], week: week[ordered.length] },
   }
 }
-
-/** The date `age` days before `today`. */
-export const dateOfAge = (today: string, age: number) => addDays(today, -age)
 
 /** The words of "a runner" / "someone who writes" worth looking for, cut back to their stems ("run", "writ"). */
 function stemsOf(name: string): string[] {

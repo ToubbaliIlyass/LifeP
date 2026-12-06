@@ -1,5 +1,6 @@
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
-import { createNode, createEdge } from '@/lib/graph/queries'
+import { createNode, createEdge, updateNode } from '@/lib/graph/queries'
+import { inTransaction } from '@/lib/db'
 import { createNodeType, nodeTypeExists } from '@/lib/db/node-types'
 import type { Node, Edge, NodeType } from '@/lib/db/schema'
 
@@ -9,6 +10,9 @@ interface ImportPayload {
   edges: Edge[]
   nodeTypes: NodeType[]
 }
+
+/** Properties that hold another node's id (src/lib/availability.ts, src/lib/tasks.ts, src/lib/identity.ts). */
+const ID_KEYS = ['seriesId', 'itemId', 'sourceId', 'withIds', 'listIds', 'itemIds']
 
 export async function POST(request: Request) {
   const user = await getCurrentUser()
@@ -30,30 +34,46 @@ export async function POST(request: Request) {
   let importedEdges = 0
   let importedTypes = 0
 
-  // Import custom node types first
-  for (const nt of payload.nodeTypes ?? []) {
-    if (!nt.isBuiltin && !await nodeTypeExists(user.id, nt.name)) {
-      await createNodeType(user.id, nt.name, nt.schema as Record<string, unknown>)
-      importedTypes++
+  // All or nothing: a file that fails halfway must not leave half of itself behind, to be doubled by the retry.
+  await inTransaction(async () => {
+    // Import custom node types first
+    for (const nt of payload.nodeTypes ?? []) {
+      if (!nt.isBuiltin && !await nodeTypeExists(user.id, nt.name)) {
+        await createNodeType(user.id, nt.name, nt.schema as Record<string, unknown>)
+        importedTypes++
+      }
     }
-  }
 
-  // Import nodes, mapping old IDs to new IDs
-  for (const node of payload.nodes) {
-    const created = await createNode(user.id, node.type, node.properties as Record<string, unknown>)
-    nodeIdMap.set(node.id, created.id)
-    importedNodes++
-  }
-
-  // Import edges, remapping source/target IDs
-  for (const edge of payload.edges) {
-    const newSource = nodeIdMap.get(edge.sourceId)
-    const newTarget = nodeIdMap.get(edge.targetId)
-    if (newSource && newTarget) {
-      await createEdge(user.id, newSource, newTarget, edge.type, edge.properties as Record<string, unknown>)
-      importedEdges++
+    // Import nodes, mapping old IDs to new IDs
+    for (const node of payload.nodes) {
+      const created = await createNode(user.id, node.type, node.properties as Record<string, unknown>)
+      nodeIdMap.set(node.id, created.id)
+      importedNodes++
     }
-  }
+
+    // Import edges, remapping source/target IDs
+    for (const edge of payload.edges) {
+      const newSource = nodeIdMap.get(edge.sourceId)
+      const newTarget = nodeIdMap.get(edge.targetId)
+      if (newSource && newTarget) {
+        await createEdge(user.id, newSource, newTarget, edge.type, edge.properties as Record<string, unknown>)
+        importedEdges++
+      }
+    }
+
+    // Ids kept inside node data (a repeating to-do's series, what a learning record or identity is about)
+    // still name the old nodes: point them at the new ones, or the history and links fall apart.
+    for (const node of payload.nodes) {
+      const props = { ...(node.properties as Record<string, unknown>) }
+      let changed = false
+      for (const key of ID_KEYS) {
+        const v = props[key]
+        if (typeof v === 'number' && nodeIdMap.has(v)) { props[key] = nodeIdMap.get(v); changed = true }
+        else if (Array.isArray(v)) { props[key] = v.map((x) => (typeof x === 'number' ? nodeIdMap.get(x) ?? x : x)); changed = true }
+      }
+      if (changed) await updateNode(user.id, nodeIdMap.get(node.id)!, props)
+    }
+  })
 
   return Response.json({ ok: true, importedNodes, importedEdges, importedTypes })
 }

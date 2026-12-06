@@ -17,7 +17,6 @@
 
 export const INK = '#141415'
 export const PAPER = '#fefffe'
-export const AMBER = '#bd8b2c'
 export const GLOW = '#f9a620'
 
 /** The symbol, in its own box (32.3 36.0 200.0 184.0). */

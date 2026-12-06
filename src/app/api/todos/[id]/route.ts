@@ -3,10 +3,10 @@ import { nowFor } from '@/lib/reminders-server'
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
 import { getNodeById, updateNode } from '@/lib/graph/queries'
 import { relink } from '@/lib/graph/relink'
-import { todayStr } from '@/lib/date'
 import { doneDatesOf, prayerKeyOf, withPrayerDone } from '@/lib/prayers'
 import { blockStartFor, forgetDone, recordDone, seriesOf } from '@/lib/availability'
 import { clockFor } from '@/lib/clock-server'
+import { recurrenceFor } from '@/lib/todos'
 import { setTaskStatus } from '@/lib/tasks'
 import { moveTaskTime, setTaskTime } from '@/lib/task-time'
 
@@ -14,16 +14,6 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/
 /** A date, null to clear it, or undefined when the field was not sent or is not one. */
 const day = (v: unknown) => (v === null ? null : typeof v === 'string' && DATE.test(v) ? v : undefined)
 
-/** How a node stores "daily" | "weekdays" | "weekly"; weekly repeats on `day`'s weekday. */
-function recurrenceFor(repeats: unknown, day: string, days?: unknown): { frequency: string; daysOfWeek?: number[] } | null {
-  // "every tue and thu": the days said, rather than the one the to-do is on.
-  const said = Array.isArray(days) ? days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6) : []
-  if (repeats === 'weekly' && said.length) return { frequency: 'weekly', daysOfWeek: said }
-  if (repeats === 'daily') return { frequency: 'daily' }
-  if (repeats === 'weekdays') return { frequency: 'weekdays', daysOfWeek: [1, 2, 3, 4, 5] }
-  if (repeats === 'weekly') return { frequency: 'weekly', daysOfWeek: [new Date(day + 'T00:00:00').getDay()] }
-  return null
-}
 
 function put(props: Record<string, unknown>, key: string, value: unknown) {
   if (value === null || value === '' || value === false) delete props[key]
@@ -57,6 +47,8 @@ export async function PATCH(
 
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
   const props = { ...(node.properties as Record<string, unknown>) }
+  // The user's day, not the server's: in UTC it is still yesterday for an hour after a Casablanca midnight.
+  const clock = await clockFor(user.id, body.tz)
   // One of the five: ticked, noted and tagged like any to-do, but its day, its
   // time and its repeating are the app's to work out, not something to edit.
   const prayer = node.type === 'Task' ? prayerKeyOf(props) : null
@@ -116,10 +108,10 @@ export async function PATCH(
     // Read after `when`, so "every Thursday" follows the day just chosen.
     // A time is a time on a day: given one with no day yet, it is for today.
     const time = body.time === null ? null : typeof body.time === 'string' && /^\d{2}:\d{2}$/.test(body.time) ? body.time : undefined
-    if (time && typeof props.dueDate !== 'string') { props.dueDate = todayStr(); delete props.someday }
+    if (time && typeof props.dueDate !== 'string') { props.dueDate = clock.date; delete props.someday }
     if (typeof body.minutes === 'number' && body.minutes > 0) props.estimatedMinutes = Math.min(Math.round(body.minutes), 8 * 60)
     if ('repeats' in body) {
-      put(props, 'recurrence', recurrenceFor(body.repeats, typeof props.dueDate === 'string' ? props.dueDate : todayStr(), body.repeatDays))
+      put(props, 'recurrence', recurrenceFor(body.repeats, typeof props.dueDate === 'string' ? props.dueDate : clock.date, body.repeatDays))
     }
   }
 
@@ -149,7 +141,6 @@ export async function PATCH(
   // A prayer is the exception: it never finishes, it is prayed on a day.
   let spawned: { id: number } | null = null
   if (node.type === 'Task' && typeof body.done === 'boolean') {
-    const clock = await clockFor(user.id, body.tz)
     let wasDone: boolean
     if (prayer) {
       wasDone = doneDatesOf(props).includes(clock.date)
