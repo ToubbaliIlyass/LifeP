@@ -907,11 +907,10 @@ export function TodoView({
                   </button>
                 ))}
               </div>
-              {canPlan && (
-                <button onClick={planDay} disabled={planning} title="Plan my day: give everything left a time" aria-label="Plan my day" className="inline-flex h-9 max-md:h-11 shrink-0 items-center gap-1.5 rounded-md px-2 max-md:px-3 text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-50">
-                  {planning ? <Loader2 className="w-[17px] h-[17px] animate-spin" /> : <Sparkles className="w-[17px] h-[17px]" />}Plan
-                </button>
-              )}
+              {/* Always there, so it can be found: with nothing left without a time it says so rather than vanishing. */}
+              <button onClick={canPlan ? planDay : () => setPlanNote('Everything left already has a time.')} disabled={planning} title="Plan my day: give everything left a time" aria-label="Plan my day" className="inline-flex h-9 max-md:h-11 shrink-0 items-center gap-1.5 rounded-md px-2 max-md:px-3 text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-50">
+                {planning ? <Loader2 className="w-[17px] h-[17px] animate-spin" /> : <Sparkles className="w-[17px] h-[17px]" />}Plan
+              </button>
               {addButton()}
             </>,
             // Only once loaded: until then `today` is the server's clock on
