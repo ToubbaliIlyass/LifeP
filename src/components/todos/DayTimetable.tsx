@@ -87,9 +87,10 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
   // The clock, in the zone the app runs in; only once loaded, so the server's clock is never drawn.
   useEffect(() => {
     if (!ready) return
-    const tick = () => { const d = wallNow(); setNow(d.getHours() * 60 + d.getMinutes()) }
+    // To the second, so the line glides down the hours as the day goes rather than jumping once a minute.
+    const tick = () => { const d = wallNow(); setNow(d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60) }
     tick()
-    const id = window.setInterval(tick, 30_000)
+    const id = window.setInterval(tick, 15_000)
     return () => window.clearInterval(id)
   }, [ready])
 
@@ -100,7 +101,17 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
   useEffect(() => {
     if (scrolled.current || now === null || !hours.current || !nowLine.current) return
     scrolled.current = true
-    hours.current.scrollTop = nowLine.current.offsetTop - hours.current.clientHeight / 3
+    // A third of the way down the part of the hours that is on screen: the panel can run past the
+    // bottom of the window (below Tuck's card), and a line placed there would never be seen.
+    const box = hours.current.getBoundingClientRect()
+    const seen = Math.max(120, Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0))
+    hours.current.scrollTop = nowLine.current.offsetTop - seen / 3
+    // Late in the day the hours can scroll no further and the line is still below the window:
+    // then the page moves too, just far enough to bring it up to about two thirds of the way down.
+    const lineY = nowLine.current.getBoundingClientRect().top
+    const page = scrollerOf(hours.current)
+    const limit = window.innerHeight - 140
+    if (page && lineY > limit) page.scrollTop += lineY - window.innerHeight * 0.62
   }, [now])
 
   // A to-do that got a time (or was ticked, or deleted) meanwhile is no longer waiting for one.
@@ -210,6 +221,18 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
 
   const minutesLabel = (a: number, b: number) => `${toClock(a)}–${toClock(b)}`
 
+  // ── Where the day is ─────────────────────────────────────────────────
+  /** What is on now, and what comes next: to-dos not yet done and events not yet settled. */
+  const pending = (b: Block) => (b.kind === 'todo' ? !b.todo.done : !b.event.status)
+  const nameOf = (b: Block) => (b.kind === 'todo' ? b.todo.title || 'New to-do' : b.event.title)
+  const current = now === null ? undefined : laid.filter((b) => pending(b) && b.start <= now && now < b.end).sort((a, b) => a.end - b.end)[0]
+  const next = now === null ? undefined : laid.filter((b) => pending(b) && b.start > now).sort((a, b) => a.start - b.start)[0]
+  const inMinutes = (raw: number) => { const m = Math.max(1, Math.ceil(raw)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` }
+  /** Brings the line to the middle of the screen, moving the hours and the page as far as it takes. */
+  const toNow = () => nowLine.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  /** The clock as it reads: 21:49 until 21:50, never rounded ahead. */
+  const clock = now === null ? '' : toClock(Math.floor(now))
+
   return (
     <div className="relative mt-1">
       {/* What has no time yet. Dragging a block here takes its time away. */}
@@ -278,13 +301,31 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
         </div>
       )}
 
+      {/* Where the day is, in words: the time, what is on, what is next. A tap brings the hours back to now. */}
+      {now !== null && (
+        <button
+          type="button"
+          onClick={toNow}
+          title="Show now"
+          className="mt-2.5 -mx-2 flex w-[calc(100%+1rem)] min-h-9 max-md:min-h-11 items-center gap-2 rounded-lg px-2 text-left text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(14.5px*var(--ts))] hover:bg-foreground/[0.04]"
+        >
+          <span className="shrink-0 rounded-md bg-red-500 px-1.5 font-semibold leading-[20px] tabular-nums text-white">{clock}</span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            {current ? <>Now: <span className="font-medium text-foreground">{nameOf(current)}</span>, until {toClock(current.end)}</>
+              : next ? <>Next: <span className="font-medium text-foreground">{nameOf(next)}</span> at {toClock(next.start)}, in {inMinutes(next.start - now)}</>
+              : 'Nothing else on the clock today'}
+            {current && next && <span className="max-md:hidden"> · then {nameOf(next)} at {toClock(next.start)}</span>}
+          </span>
+        </button>
+      )}
+
       {/* The hours: their own scroll, about a screen tall. */}
       <div ref={hours} className="relative mt-2 -mx-2 px-2 overflow-y-auto overscroll-contain border-t border-border/50 max-h-[max(320px,calc(100dvh-230px))] max-md:max-h-[max(320px,calc(100dvh-250px))]">
       <div className="relative mt-3 pl-12 max-md:pl-11" style={{ height: (to - from) * HOUR_PX + 12 }}>
         {Array.from({ length: to - from + 1 }, (_, i) => (
           <div key={i} aria-hidden className="pointer-events-none absolute left-0 right-0 flex items-center" style={{ top: i * HOUR_PX }}>
             <span className="w-12 max-md:w-11 -translate-y-1/2 pr-2.5 text-right tabular-nums text-[length:calc(11.5px*var(--ts))] max-md:text-[length:calc(12px*var(--ts))] text-muted-foreground/80">
-              {from + i === 24 ? '' : `${String(from + i).padStart(2, '0')}:00`}
+              {from + i === 24 || (now !== null && Math.abs(now - (from + i) * 60) < 14) ? '' : `${String(from + i).padStart(2, '0')}:00`}
             </span>
             <span className="flex-1 border-t border-border/60" />
           </div>
@@ -387,10 +428,15 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
             )
           })}
 
-          {/* Now. */}
+          {/* Now: the part of the day that has gone is shaded, and the line carries the time in the hours' column. */}
+          {now !== null && now > from * 60 && (
+            <div aria-hidden className="pointer-events-none absolute left-0 right-0 top-0 rounded-b-sm bg-foreground/[0.035] transition-[height] duration-1000 ease-linear motion-reduce:transition-none" style={{ height: Math.min(y(now), (to - from) * HOUR_PX) }} />
+          )}
           {now !== null && now >= from * 60 && now <= to * 60 && (
-            <div ref={nowLine} aria-hidden className="pointer-events-none absolute -left-1.5 right-0 z-20 flex items-center" style={{ top: y(now) }}>
-              <span className="h-2.5 w-2.5 -translate-y-px rounded-full bg-red-500" />
+            <div ref={nowLine} aria-hidden className="pointer-events-none absolute -left-12 max-md:-left-11 right-0 z-20 flex -translate-y-1/2 items-center transition-[top] duration-1000 ease-linear motion-reduce:transition-none" style={{ top: y(now) }}>
+              <span className="flex w-12 max-md:w-11 shrink-0 justify-end pr-1.5">
+                <span className="rounded-[5px] bg-red-500 px-1 text-[length:calc(11px*var(--ts))] max-md:text-[length:calc(11.5px*var(--ts))] font-semibold leading-[17px] tabular-nums text-white">{clock}</span>
+              </span>
               <span className="h-[2px] flex-1 bg-red-500" />
             </div>
           )}
