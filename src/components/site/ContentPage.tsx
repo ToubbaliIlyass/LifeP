@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import type { ReactNode } from 'react'
-import { Mark } from '@/components/landing/story-engine'
+import { ActureWordmark } from '@/components/ui/acture-mark'
 import { BreadcrumbJsonLd } from '@/components/seo/JsonLd'
 import { PAGES, type PageSeo } from '@/lib/seo-copy'
 
@@ -35,7 +35,7 @@ export function ContentPage({ seo, h1, lede, sections, children }: {
 
       <nav aria-label="Main" className="fixed inset-x-0 top-0 z-40 flex justify-center px-4">
         <div className="mt-5 flex h-12 items-center gap-1 rounded-full border border-[#dcdad5] bg-[#fefffe]/85 pl-3 pr-[7px] shadow-[0_8px_32px_rgba(0,0,0,.06)] backdrop-blur-xl">
-          <Link href="/" className="flex items-center gap-2 pr-2.5 text-base font-bold tracking-[-0.02em]"><Mark size={26} />Acture</Link>
+          <Link href="/" aria-label="Acture" className="flex items-center pr-2.5"><ActureWordmark title="" className="block h-[20px] w-auto" /></Link>
           <a href="/app" className="flex h-[34px] items-center whitespace-nowrap rounded-full bg-[#1b1c1f] px-4 text-sm font-semibold text-[#fefffe] hover:opacity-90">Open Acture</a>
         </div>
       </nav>

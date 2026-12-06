@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { GLOW, INK, MARK_PATH } from '@/components/ui/acture-mark'
 import { colorOf, type Vote } from '@/lib/identity'
 import { cityLayout, rng, skyLayout } from '@/lib/world-layout'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
@@ -8,11 +9,11 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { mythicPath, skyDome, toyTown, type WhyWorld } from '@/components/world/dioramas'
 
 /** The section's own dark, painted by the scene itself (see WhyStory). */
-const BG = '#141413'
+const BG = INK
 
 /**
  * The landing page's second story, drawn: the same 640 votes, rearranged
- * as the page scrolls — the mark's tick, things done scattered loose, the
+ * as the page scrolls — the Stepped A, things done scattered loose, the
  * same things sorted into who they were for, a week of small wins, a pile
  * that only grows, and then the three worlds the app can draw them as, from
  * the real layouts (src/lib/world-layout.ts), so what the page shows is
@@ -108,22 +109,24 @@ function build(narrow: boolean, short: boolean, path: WhyWorld, town: WhyWorld &
     return { pos, color, size, pose: p }
   }
 
-  // The mark: two amber bars (a voice) and a white tick, as in the logo.
-  const segs: [number, number, number, number, string][] = [
-    [5, 14.5, 5, 17.5, '#F5A524'], [9.5, 11.5, 9.5, 20.5, '#F5A524'],
-    [14, 16.5, 18, 20.5, '#ffffff'], [18, 20.5, 27.5, 10, '#ffffff'],
-  ]
-  const lens = segs.map(([a, b, c2, d]) => Math.hypot(c2 - a, d - b))
-  const total = lens.reduce((s, l) => s + l, 0)
-  const tick = make((i, p, c) => {
-    let at = (i / N) * total, k = 0
-    while (at > lens[k] && k < segs.length - 1) { at -= lens[k]; k++ }
-    const [a, b, c2, d, hex] = segs[k], t = at / lens[k]
-    p[0] = (a + (c2 - a) * t - 16) * 0.5 + (r() - 0.5) * 0.5
-    p[1] = -(b + (d - b) * t - 16) * 0.5 + (r() - 0.5) * 0.5
+  // The mark: the Stepped A, filled with votes. Points are drawn at random from
+  // inside the brand's own outline (src/components/ui/acture-mark.tsx), in Glow:
+  // the mark is one colour, always.
+  const markCtx = document.createElement('canvas').getContext('2d')
+  const markShape = new Path2D(MARK_PATH)
+  const inMark = (x: number, y: number) => !markCtx || markCtx.isPointInPath(markShape, x, y, 'evenodd')
+  const MARK_SCALE = 0.042
+  const tick = make((_, p, c) => {
+    let x = 132.3, y = 128
+    for (let tries = 0; tries < 60; tries++) {
+      x = 32.3 + r() * 200; y = 36 + r() * 184
+      if (inMark(x, y)) break
+    }
+    p[0] = (x - 132.3) * MARK_SCALE
+    p[1] = -(y - 128) * MARK_SCALE
     p[2] = (r() - 0.5) * 0.6
-    c.set(hex)
-    return 3.4
+    c.set(GLOW)
+    return 2.6
   }, front(V(0.2, 0, 0), [8, 7], { ox: 0, oy: narrow ? 0.18 : 0.12, room: [0.8, 0.5] }))
 
   // Things done, loose: no pattern yet, only evidence. The loop keeps them drifting.

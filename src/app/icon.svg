@@ -1,11 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="Acture">
-  <title>Acture</title>
-  <!-- The mark on its own tile: a favicon sits on browser chrome, not the
-       page, so it carries its own contrast. See src/components/ui/acture-mark.tsx. -->
-  <rect width="32" height="32" rx="9" fill="#141413"/>
-  <g transform="translate(5.4 5.4) scale(0.66)" fill="none" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M5 14.5v3" stroke="#F5A524"/>
-    <path d="M9.5 11.5v9" stroke="#F5A524"/>
-    <path d="M14 16.5l4 4L27.5 10" stroke="#ffffff"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Acture"><title>Acture</title><rect width="256" height="256" rx="71.68" fill="#141415"/><path transform="translate(128 128) scale(0.82) translate(-128 -128)" fill="#f9a620" fill-rule="evenodd" d="M32.3 208 L32.3 140 A12 12 0 0 1 44.3 128 L72.8 128 A3 3 0 0 0 75.8 125 L75.8 48 A12 12 0 0 1 87.8 36 L137.7 36 A12 12 0 0 1 148.55 42.87 L224.2 202.87 A12 12 0 0 1 213.35 220 L178.05 220 A4 4 0 0 1 174.26 217.27 L162.12 181.02 A1.5 1.5 0 0 0 160.69 180 L103.91 180 A1.5 1.5 0 0 0 102.48 181.02 L90.34 217.27 A4 4 0 0 1 86.55 220 L44.3 220 A12 12 0 0 1 32.3 208 Z M133.44 95.4 L151.87 150.42 A1.2 1.2 0 0 1 150.73 152 L113.87 152 A1.2 1.2 0 0 1 112.73 150.42 L131.16 95.4 A1.2 1.2 0 0 1 133.44 95.4 Z"/></svg>

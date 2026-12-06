@@ -9,12 +9,14 @@ import {
 } from './story-engine'
 import { WhyStory } from './WhyStory'
 import { Tuck } from '@/components/ui/Tuck'
+import { ActureWordmark, GLOW, INK, MARK_PATH, MARK_VIEWBOX, WORDMARK_CTURE, WORDMARK_VIEWBOX } from '@/components/ui/acture-mark'
 
 /*
  * The landing page: one scroll, and a day happens.
  *
  * Built from the Claude Design file "Acture Landing v4". The intro draws the
- * mark — a voice becoming a tick — and flies it into the bar; then the story
+ * mark — a voice, then the Stepped A climbing its three steps, then the
+ * wordmark — and flies it into the bar; then the story
  * is pinned to the screen while the page scrolls under it, through eight
  * chapters, each one something Acture really does. What moves and when is
  * decided in story-engine.tsx; this file draws it, and wires the doors to the
@@ -83,41 +85,63 @@ function LearnChart({ dotsP, curveP }: { dotsP: number; curveP: number }) {
   )
 }
 
-/** The opening: the mark drawn from a voice, then flown into the bar. */
-function Splash({ lt, W, VH, k, target }: { lt: number; W: number; VH: number; k: number; target: { x: number; y: number } | null }) {
+/*
+ * The A as it sits on the intro's 96px tile (64% of it), and the rest of the
+ * wordmark placed against it, so that once the tile falls away the two read
+ * as the wordmark itself and fly into the bar as one. In wordmark units the A
+ * is 158 wide (the symbol at 0.79), so one wordmark unit is 61.44 / 158 px.
+ */
+const TILE_A = 61.44
+const WM_PX = TILE_A / (200 * 0.79)
+const WM_LEFT = 48 - TILE_A / 2
+const WM_TOP = 48 - (184 * TILE_A / 200) / 2
+/** The three columns of the A, left to right: two steps, then the letter's body. */
+const STEP_COLS: [number, number][] = [[32.3, 61.3], [61.3, 90.3], [90.3, 232.3]]
+
+/** The opening: a voice, then the A climbing its three steps, then the name; flown into the bar. */
+function Splash({ lt, W, VH, k, target }: { lt: number; W: number; VH: number; k: number; target: { x: number; y: number; w: number } | null }) {
   const it = lt - 2.15
   const tx = target ? target.x : W / 2, ty = target ? target.y : 45 * k
-  const fly = eo((it - 0.85) / 0.55), endS = (26 / 96) * k
+  const fly = eo((it - 0.85) / 0.55), endS = target ? target.w / TILE_A : (20 / TILE_A) * k
   const back = (x: number) => { x = clamp(x); return 1 + 2.7 * Math.pow(x - 1, 3) + 1.7 * Math.pow(x - 1, 2) }
   const pop = back(lt / 0.55), morph = eo((lt - 0.05) / 0.5)
-  const wp = eo((lt - 2.35) / 0.45), off = wp * 84 * (1 - fly)
-  const sS = lerp(lerp(0.15, 1, pop) * k, endS, fly), sx = lerp(W / 2 - off, tx, fly), sy = lerp(VH * 0.42, ty, fly)
-  const lin = clamp((lt - 0.35) / 0.3), cp = eo((lt - 1.4) / 0.5), ck = eo((lt - 1.95) / 0.4)
+  // The name: the tile falls away and "cture" is written out beside the A.
+  const wp = eo((lt - 2.35) / 0.45), word = eo((lt - 2.45) / 0.5), off = (word * (WM_PX * 657.48 - TILE_A) / 2) * (1 - fly)
+  const sS = lerp(lerp(0.15, 1, pop) * k, endS, fly), sx = lerp(W / 2 - off * k, tx, fly), sy = lerp(VH * 0.42, ty, fly)
+  const lin = clamp((lt - 0.35) / 0.3), cp = eo((lt - 1.4) / 0.5), ck = clamp((lt - 1.6) / 0.75)
   const pg = clamp((lt - 2.3) / 0.65), bump = 1 + 0.07 * Math.sin(Math.PI * clamp((lt - 2.2) / 0.32))
+  // The voice: bars rising and falling, then settling to nothing as the A climbs out of them.
   const bars = [4, 8, 12, 16, 20, 24, 28].map((x, i) => {
     const wv = 2 + 12 * Math.abs(Math.sin(lt * 7.5 + i * 1.25)) * (0.55 + 0.45 * Math.pow(Math.sin(i * 2.1 + 1), 2))
-    const tgt = i === 0 ? [5, 3] : i === 1 ? [9.5, 9] : [9.5, 0]
-    const hh = lerp(lerp(0, wv, lin), tgt[1], cp), xx = lerp(x, tgt[0], cp)
-    const op = lin <= 0 ? 0 : i < 2 ? 1 : 1 - clamp(cp * 1.6)
-    return <line key={i} x1={xx} x2={xx} y1={16 - hh / 2} y2={16 + hh / 2} stroke="#F5A524" strokeWidth={3.2} strokeLinecap="round" opacity={op} />
+    const hh = lerp(lerp(0, wv, lin), 0, cp)
+    return <line key={i} x1={x} x2={x} y1={16 - hh / 2} y2={16 + hh / 2} stroke={GLOW} strokeWidth={3.2} strokeLinecap="round" opacity={lin <= 0 ? 0 : 1 - cp} />
   })
+  // Each column of the A rises from its foot in turn: one step, the next, then the top.
+  const rise = STEP_COLS.map((_, i) => eo(clamp(ck * 1.9 - i * 0.45)))
+  // On the tile the A is Glow; once the tile has gone it is the page's ink, like the bar's wordmark.
+  const aColor = wp > 0.5 ? '#1b1c1f' : GLOW
   return (
     <div aria-hidden style={{ position: 'fixed', left: 0, top: 0, zIndex: 60, pointerEvents: 'none', transformOrigin: '0 0', transform: `translate(${(sx - 48 * sS).toFixed(1)}px, ${(sy - 48 * sS).toFixed(1)}px) scale(${sS.toFixed(4)})`, opacity: it >= 1.42 ? 0 : clamp(lt / 0.1) }}>
       <span style={{ position: 'relative', display: 'block', width: 96, height: 96 }}>
-        <span style={{ position: 'absolute', inset: -90, borderRadius: '50%', background: 'radial-gradient(closest-side, rgba(245,165,36,.35), transparent)', opacity: (0.55 * lin * (1 - fly) * (0.75 + 0.25 * Math.sin(lt * 6))).toFixed(3) }} />
-        <span style={{ position: 'absolute', inset: 0, borderRadius: '28%', border: '2px solid #F5A524', transform: `scale(${lerp(1, 1.75, eo(pg)).toFixed(3)})`, opacity: pg > 0 && pg < 1 ? (0.6 * (1 - pg)).toFixed(3) : 0 }} />
-        <span style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', borderRadius: lerp(50, 28, morph).toFixed(1) + '%', background: '#141413', transform: `scale(${bump.toFixed(3)})`, boxShadow: `0 ${(20 * (1 - fly)).toFixed(0)}px ${(50 * (1 - fly)).toFixed(0)}px rgba(0,0,0,${(0.25 * (1 - fly)).toFixed(2)})` }}>
-          <svg width={64} height={64} viewBox="0 0 32 32" fill="none" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round" style={{ overflow: 'visible' }}>
-            {bars}
-            <path d="M14 16.5l4 4L27.5 10" stroke="#fff" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - ck} opacity={ck > 0 ? 1 : 0} />
-          </svg>
+        <span style={{ position: 'absolute', inset: -90, borderRadius: '50%', background: 'radial-gradient(closest-side, rgba(249,166,32,.35), transparent)', opacity: (0.55 * lin * (1 - wp) * (0.75 + 0.25 * Math.sin(lt * 6))).toFixed(3) }} />
+        <span style={{ position: 'absolute', inset: 0, borderRadius: '28%', border: `2px solid ${GLOW}`, transform: `scale(${lerp(1, 1.75, eo(pg)).toFixed(3)})`, opacity: pg > 0 && pg < 1 ? (0.6 * (1 - pg) * (1 - wp)).toFixed(3) : 0 }} />
+        <span style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', borderRadius: lerp(50, 28, morph).toFixed(1) + '%', background: INK, opacity: (1 - wp).toFixed(3), transform: `scale(${bump.toFixed(3)})`, boxShadow: `0 ${(20 * (1 - wp)).toFixed(0)}px ${(50 * (1 - wp)).toFixed(0)}px rgba(0,0,0,${(0.25 * (1 - wp)).toFixed(2)})` }}>
+          <svg width={64} height={64} viewBox="0 0 32 32" fill="none" style={{ overflow: 'visible' }}>{bars}</svg>
         </span>
-        <span style={{ position: 'absolute', left: 116, top: '50%', transform: 'translateY(-50%)', display: 'flex', fontSize: 48, fontWeight: 700, letterSpacing: '-0.035em', color: '#1b1c1f', whiteSpace: 'nowrap' }}>
-          {'Acture'.split('').map((ch, i) => {
-            const p = eo((lt - 2.45 - i * 0.055) / 0.42)
-            return <span key={i} style={{ display: 'inline-block', opacity: (p * (1 - clamp(fly * 2.5))).toFixed(3), transform: `translateY(${((1 - p) * 0.35).toFixed(3)}em)`, filter: p >= 1 ? 'none' : `blur(${((1 - p) * 8).toFixed(1)}px)` }}>{ch}</span>
-          })}
-        </span>
+        <svg width={TILE_A} height={TILE_A} viewBox={MARK_VIEWBOX} style={{ position: 'absolute', left: 48 - TILE_A / 2, top: 48 - TILE_A / 2, transform: `scale(${bump.toFixed(3)})`, overflow: 'visible' }}>
+          <defs>
+            <clipPath id="acture-splash-steps">
+              {STEP_COLS.map(([x0, x1], i) => <rect key={i} x={x0} width={x1 - x0} y={220 - 184 * rise[i]} height={184 * rise[i]} />)}
+            </clipPath>
+          </defs>
+          <path d={MARK_PATH} fill={aColor} fillRule="evenodd" clipPath="url(#acture-splash-steps)" style={{ transition: 'fill .35s' }} />
+        </svg>
+        <svg width={WM_PX * 657.48} height={WM_PX * 151.51} viewBox={WORDMARK_VIEWBOX} style={{ position: 'absolute', left: WM_LEFT, top: WM_TOP, overflow: 'visible', opacity: word > 0 ? 1 : 0 }}>
+          <defs>
+            <clipPath id="acture-splash-word"><rect x={158} y={-20} height={200} width={(657.48 - 158) * word} /></clipPath>
+          </defs>
+          <path d={WORDMARK_CTURE} fill="#1b1c1f" clipPath="url(#acture-splash-word)" />
+        </svg>
       </span>
     </div>
   )
@@ -144,7 +168,7 @@ export function StoryLanding() {
   const [sp, setSp] = useState(0)
   /** Seconds into the intro; past INTRO_END it is over (or was skipped). */
   const [lt, setLt] = useState(0)
-  const [navTarget, setNavTarget] = useState<{ x: number; y: number } | null>(null)
+  const [navTarget, setNavTarget] = useState<{ x: number; y: number; w: number } | null>(null)
   const [faqOpen, setFaqOpen] = useState(0)
   const [faqSeen, setFaqSeen] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
@@ -163,7 +187,7 @@ export function StoryLanding() {
     const measure = () => {
       setSize({ w: window.innerWidth || 1280, vh: window.innerHeight || 800 })
       const r = navMarkRef.current?.getBoundingClientRect()
-      if (r && r.width) setNavTarget({ x: r.left + r.width / 2, y: r.top + r.height / 2 })
+      if (r && r.width) setNavTarget({ x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width })
     }
     measure()
     window.addEventListener('resize', measure)
@@ -256,8 +280,12 @@ export function StoryLanding() {
       {/* ── The bar ── */}
       <nav aria-label="Main" style={{ position: 'fixed', left: 0, right: 0, top: 0, zIndex: 40, display: 'flex', justifyContent: 'center', padding: '0 16px', pointerEvents: 'none' }}>
         <div style={{ opacity: clamp((it - 1.05) / 0.4), pointerEvents: 'auto', marginTop: Math.round(20 * k), transform: k === 1 ? undefined : `scale(${k})`, transformOrigin: 'top center', display: 'flex', alignItems: 'center', gap: 4, height: 48, boxSizing: 'border-box', borderRadius: 999, border: `1px solid ${navBd}`, background: dark ? 'rgba(20,20,21,.7)' : 'rgba(254,255,254,.82)', backdropFilter: 'blur(24px)', WebkitBackdropFilter: 'blur(24px)', padding: '0 7px 0 12px', boxShadow: '0 8px 32px rgba(0,0,0,.06)', color: navFg, transition: 'background .6s, border-color .6s, color .6s' }}>
-          <a href="#top" style={{ display: 'flex', alignItems: 'center', gap: 8, paddingRight: 10, fontSize: 16, fontWeight: 700, letterSpacing: '-0.02em', textDecoration: 'none', color: navFg }}>
-            <span ref={navMarkRef} style={{ display: 'inline-flex', opacity: it >= 1.4 ? 1 : 0 }}><Mark size={26} /></span>Acture
+          <a href="#top" aria-label="Acture" style={{ display: 'flex', alignItems: 'center', paddingRight: 10, textDecoration: 'none', color: navFg }}>
+            {/* The wordmark; the intro flies its A onto the A here (navMarkRef covers just that letter). */}
+            <span style={{ position: 'relative', display: 'inline-flex', opacity: it >= 1.4 ? 1 : 0 }}>
+              <ActureWordmark title="" className="block h-[20px] w-auto" />
+              <span ref={navMarkRef} style={{ position: 'absolute', left: 0, top: 0, width: 20 * 158 / 151.51, height: 20 * 145.33 / 151.51 }} />
+            </span>
           </a>
           {W >= 760 && (
             <>
@@ -448,7 +476,7 @@ export function StoryLanding() {
           <footer style={{ position: 'relative', maxWidth: 1120, margin: 'clamp(96px,12vw,140px) auto 0', paddingTop: 40, borderTop: '1px solid rgba(255,255,255,.1)' }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '36px 64px', justifyContent: 'space-between' }}>
               <div style={{ flex: '1 1 260px', display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 340 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 17, fontWeight: 700 }}><Mark size={22} />Acture</span>
+                <span aria-label="Acture" style={{ display: 'flex', color: '#fefffe' }}><ActureWordmark title="" className="block h-[22px] w-auto" /></span>
                 <span style={{ fontSize: 14, lineHeight: 1.55, color: '#a6a39e' }}>Things, but it listens. A calm to-do list you talk to, that learns when you really get things done.</span>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '36px 64px' }}>
@@ -620,7 +648,7 @@ function Device({ F }: { F: Frame }) {
           </div>
         </div>
         {/* The app icon, at the very end */}
-        <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: '#141413', opacity: dv.iconOp, pointerEvents: 'none' }}><span style={{ display: 'inline-flex', opacity: dv.markOp }}><Mark size={Math.max(40, Math.min(dv.w, 112))} /></span></div>
+        <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: INK, opacity: dv.iconOp, pointerEvents: 'none' }}><span style={{ display: 'inline-flex', opacity: dv.markOp }}><Mark size={Math.max(40, Math.min(dv.w, 112))} /></span></div>
       </div>
     </div>
   )

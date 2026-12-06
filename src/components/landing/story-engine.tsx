@@ -8,6 +8,7 @@
  * only draws what this decides.
  */
 import type { CSSProperties, ReactNode } from 'react'
+import { ActureMark, GLOW, INK } from '@/components/ui/acture-mark'
 
 // ── What is said in the story ─────────────────────────────────────────
 export const SAID = 'lab report due thursday, call the bank at 1, pick up printer ink, and remind me to call mom tonight'
@@ -57,15 +58,11 @@ export function Ring({ v, size, color }: { v: number; size: number; color: strin
   )
 }
 
-/** The Acture mark on its tile. */
+/** The Acture mark on its Ink tile, in Glow: the app icon. Below 32px it uses the small-size cut. */
 export function Mark({ size }: { size: number }) {
   return (
-    <span style={{ display: 'inline-grid', placeItems: 'center', width: size, height: size, borderRadius: '28%', background: '#141413', flex: 'none' }} aria-hidden>
-      <svg width={size * 0.66} height={size * 0.66} viewBox="0 0 32 32" fill="none" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round">
-        <path d="M5 14.5v3" stroke="#F5A524" />
-        <path d="M9.5 11.5v9" stroke="#F5A524" />
-        <path d="M14 16.5l4 4L27.5 10" stroke="#fff" />
-      </svg>
+    <span style={{ display: 'inline-grid', placeItems: 'center', width: size, height: size, borderRadius: '28%', background: INK, color: GLOW, flex: 'none' }} aria-hidden>
+      <ActureMark small={size < 32} title="" className="block w-[64%] h-[64%]" />
     </span>
   )
 }
