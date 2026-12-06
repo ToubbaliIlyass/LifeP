@@ -9,8 +9,8 @@ import { buildServer } from '@/lib/mcp/server'
  * in src/lib/mcp/server.ts).
  *
  * Only a personal access token gets in (Authorization: Bearer acture_…,
- * made in Settings), never the browser's session, and the proxy leaves this
- * one address to it (src/proxy.ts). Stateless: a server and a transport per
+ * made in Settings), never the browser's session; like every API route it
+ * checks this itself (src/proxy.ts leaves /api to the routes). Stateless: a server and a transport per
  * request, answered as plain JSON, so it runs the same on any instance.
  */
 

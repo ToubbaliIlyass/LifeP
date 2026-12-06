@@ -25,8 +25,8 @@ export async function createSupabaseServerClient() {
             }
           } catch {
             // Server components cannot set cookies. That is fine: the
-            // proxy refreshes the session on every request, so the
-            // tokens are already current by the time we get here.
+            // proxy refreshes the session on every page request, and
+            // route handlers (which can) refresh it here.
           }
         },
       },

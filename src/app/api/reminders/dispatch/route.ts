@@ -6,8 +6,8 @@ import { dispatchAll } from '@/lib/push-server'
  * docs/reminders.md) or Vercel Cron, both of which send
  * `Authorization: Bearer <CRON_SECRET>`. Anyone without it gets nothing.
  *
- * Under /api but not behind sign-in: listed as open in src/proxy.ts, and
- * guarded here instead.
+ * Not behind sign-in: like every API route it checks its caller itself
+ * (src/proxy.ts leaves /api to the routes), here by the secret.
  */
 async function run(request: Request) {
   const secret = process.env.CRON_SECRET
