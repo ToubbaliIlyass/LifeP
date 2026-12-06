@@ -9,7 +9,7 @@ import { ContextMenu, MENU_ITEM as CONTEXT_ITEM } from '@/components/todos/Sideb
 import { startListening } from '@/components/today/TodayAssistant'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  ArrowDown, ArrowUp, Archive, Bell, History, CalendarDays, CalendarPlus, Check, ChevronDown, Circle, Clock, Ellipsis, ChevronLeft, FileText, GripVertical, Eye, EyeOff, Flag, Heading, Inbox, Layers, ListChecks, Loader2, Mic, Moon, Plus,
+  ArrowDown, ArrowUp, Archive, Bell, History, CalendarClock, CalendarDays, CalendarPlus, Check, ChevronDown, Circle, Clock, List, Ellipsis, ChevronLeft, FileText, GripVertical, Eye, EyeOff, Flag, Heading, Inbox, Layers, ListChecks, Loader2, Mic, Moon, Plus,
   Repeat, SkipForward, Sparkles, Square, Star, Tag, Trash2, X,
 } from 'lucide-react'
 import type { EventStatus } from '@/lib/event-status'
@@ -31,6 +31,8 @@ import { askForNotifications } from '@/lib/notify'
 import { lead as leadTime } from '@/lib/reminders'
 import { wallNow } from '@/lib/wallclock'
 import { EventEditor } from './EventEditor'
+import { DayTimetable } from './DayTimetable'
+import { safeGet, safeSet } from '@/lib/storage'
 import { EVENING_TONE, ProgressRing, SOMEDAY_TONE, TodoCheck, VIEW_META } from './parts'
 
 type Ctx = 'today' | 'inbox' | 'upcoming' | 'anytime' | 'someday' | 'project' | 'area' | 'logbook' | 'tag'
@@ -48,6 +50,8 @@ const SECTION = `${SECTION_BASE} text-primary-ink`
 const ROW = 'relative flex items-start gap-2 px-2 -mx-2 py-1 rounded-md leading-[22px] cursor-default max-md:gap-3 max-md:py-2.5 max-md:leading-6'
 const DATE_CHIP = 'shrink-0 rounded-[4px] bg-foreground/[0.07] px-1.5 text-[length:calc(11.5px*var(--ts))] max-md:text-[length:calc(13px*var(--ts))] font-medium leading-[18px] max-md:leading-5 text-muted-foreground tabular-nums'
 const TAG_PILL = 'shrink-0 rounded-full border border-border px-1.5 max-md:px-2 text-[length:calc(11px*var(--ts))] max-md:text-[length:calc(12.5px*var(--ts))] leading-4 max-md:leading-5 text-muted-foreground'
+/** Where this device remembers whether Today is a list or a timetable. */
+const DAY_MODE_KEY = 'acture-today-mode'
 const ICON_BTN = 'grid place-items-center w-9 h-9 max-md:w-11 max-md:h-11 shrink-0 rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] disabled:opacity-50'
 
 /** A menu, placed under whatever opened it and kept on the screen. */
@@ -190,6 +194,14 @@ export function TodoView({
   const leave = useRef(() => {})
   useEffect(() => { leave.current = () => { if (openId === DRAFT_ID) endDraft() } })
   useEffect(() => () => leave.current(), [])
+
+  /** Today as a list or as a timetable (src/components/todos/DayTimetable.tsx): each device keeps its own, read after mount so the server's page matches. */
+  const [dayMode, setDayMode] = useState<'list' | 'timetable'>('list')
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read after mount, so server and first client render agree
+    if (safeGet('local', DAY_MODE_KEY) === 'timetable') setDayMode('timetable')
+  }, [])
+  const pickDayMode = (m: 'list' | 'timetable') => { setDayMode(m); safeSet('local', DAY_MODE_KEY, m) }
 
   function open(id: number, focus = false) {
     if (openId !== null && openId !== id) closeEditor()
@@ -900,6 +912,21 @@ export function TodoView({
           {standardHead(
             'today',
             <>
+              <div role="group" aria-label="Show today as" className="flex shrink-0 items-center rounded-lg bg-foreground/[0.06] p-0.5">
+                {([['list', List, 'List'], ['timetable', CalendarClock, 'Timetable']] as const).map(([m, Icon, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={dayMode === m}
+                    aria-label={label}
+                    title={label}
+                    onClick={() => pickDayMode(m)}
+                    className={`grid h-8 w-8 max-md:h-10 max-md:w-10 place-items-center rounded-md transition-colors ${dayMode === m ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                  >
+                    <Icon className="w-[16px] h-[16px]" />
+                  </button>
+                ))}
+              </div>
               {canPlan && (
                 <button onClick={planDay} disabled={planning} title="Plan my day: give everything left a time" aria-label="Plan my day" className="inline-flex h-9 max-md:h-11 shrink-0 items-center gap-1.5 rounded-md px-2 max-md:px-3 text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-50">
                   {planning ? <Loader2 className="w-[17px] h-[17px] animate-spin" /> : <Sparkles className="w-[17px] h-[17px]" />}Plan
@@ -912,6 +939,21 @@ export function TodoView({
             ready && <>{DAYS[d.getDay()]}, {d.getDate()} {MONTHS_LONG[d.getMonth()]}{planNote && <span className="ml-2 text-foreground/70">· {planNote}</span>}</>,
           )}
           {tagBar(all)}
+          {dayMode === 'timetable' && (all.length > 0 || todayEvents.length > 0 || settled.length > 0) ? (
+            <DayTimetable
+              todos={f}
+              events={[...todayEvents, ...settled]}
+              ready={ready}
+              sel={sel}
+              openId={openId}
+              renderOpen={(t) => row(t, 'today', f, 'timetable')}
+              onOpen={(t) => open(t.id)}
+              onOpenEvent={(e, rect) => setPop({ kind: 'event', rect, event: e })}
+              onAttended={(e) => resolveEvent(e, 'attended')}
+              onToggle={complete}
+              onPlace={(t, time) => patch(t.id, { time })}
+            />
+          ) : <>
           {eventRows(todayEvents, true)}
           {all.length === 0 && todayEvents.length === 0
             ? settled.length > 0
@@ -925,6 +967,7 @@ export function TodoView({
             </>
           )}
           {settledEvents(settled)}
+          </>}
         </>
       )
     }
