@@ -249,4 +249,28 @@ export function toastReminder(id: string, title: string, body: string, actions: 
   return show('warning', { id, title, description: row, bare: true, duration: null, pose: 'nudge', autopilot: { expand: 150, collapse: 10 * 60_000 } })
 }
 
+/**
+ * A quick question with its answers as taps (src/lib/how-long.ts). Goes by itself if it is not answered:
+ * not answering is an answer too. `aside` is one quieter tap after the answers, such as Undo.
+ */
+export function toastAsk(id: string, title: string, body: string, answers: { label: string; run: () => void }[], aside?: { label: string; run: () => void }) {
+  const away = () => drop(id)
+  const ms = 15_000
+  const tap = (a: { label: string; run: () => void }, quiet = false) => (
+    <span key={a.label} role="button" tabIndex={0} data-quiet={quiet ? 'true' : undefined}
+      onClick={() => { away(); a.run() }}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); away(); a.run() } }}>{a.label}</span>
+  )
+  const row = (
+    <div className="acture-toast-actions" onPointerDown={(e) => e.stopPropagation()}>
+      <div className="acture-body">{tuck('curious', 96)}<span className="acture-toast-body">{body}</span></div>
+      <div>
+        {answers.map((a) => tap(a))}
+        {aside && tap(aside, true)}
+      </div>
+    </div>
+  )
+  return show('info', { id, title, description: row, bare: true, duration: ms, pose: 'curious', autopilot: { expand: 150, collapse: ms - 700 } })
+}
+
 export const toastDismiss = (id: string) => drop(id)

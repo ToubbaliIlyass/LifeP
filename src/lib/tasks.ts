@@ -62,6 +62,9 @@ export async function setTaskStatus(userId: number, taskId: number, status: stri
         skipped: undefined,
         // Old focus-timer data (the timer is gone) stays with the round it was recorded on.
         focus: undefined,
+        // So does how long that round took (src/lib/how-long.ts).
+        took: undefined,
+        tookAt: undefined,
         // Each occurrence starts with its checklist unticked.
         ...(Array.isArray(props.checklist)
           ? { checklist: (props.checklist as Record<string, unknown>[]).map((c) => ({ ...c, done: false })) }

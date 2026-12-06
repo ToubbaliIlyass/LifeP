@@ -4,7 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { EventStatus } from '@/lib/event-status'
 import type { DayEvent, Todo, TodoList, TodosPayload } from '@/lib/todos'
 import { useUndo } from '@/components/undo/UndoProvider'
-import { toastDismiss, toastNote, toastReminder, toastUndo, type Tone } from '@/lib/toast'
+import { toastAsk, toastDismiss, toastNote, toastReminder, toastUndo, type Tone } from '@/lib/toast'
+import { lengthChoices, lengthText } from '@/lib/how-long'
 import { useDataChanged } from '@/lib/dataSignal'
 import { useLiveSync } from '@/lib/useLiveSync'
 import { todayStr } from '@/lib/date'
@@ -102,6 +103,9 @@ const blank = (defaults: Partial<Todo>): Todo => ({
  * reload asked for in the meantime — the assistant added something, a day
  * was planned — waits until the writes have landed.
  */
+/** The day "how long did it take?" was last asked on this device: once a day at most. */
+const ASKED_KEY = 'acture-how-long-asked'
+
 export function TodosProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<TodosPayload | null>(null)
   const [draft, setDraft] = useState<Todo | null>(null)
@@ -252,6 +256,24 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
   }, [write])
 
 
+  /** "How long did that take?", just after it was ticked. An answer is kept; once answers agree, the next round plans with them. */
+  const askLength = useCallback((todo: Todo, undo: () => void) => {
+    safeSet('local', ASKED_KEY, todayStr())
+    const name = todo.title.trim() || 'New to-do'
+    const answer = (minutes: number) => run(async () => {
+      const res = await fetch(`/api/todos/${todo.id}/length`, json('POST', { minutes }))
+      const { learned } = ((await res.json().catch(() => ({}))) ?? {}) as { learned?: number | null }
+      if (learned) toastNote('Got it', `“${name}” gets ${lengthText(learned)} from now on.`, 'acture-how-long', 'success')
+    }, true)
+    toastAsk(
+      'acture-how-long',
+      'How long did it take?',
+      `“${name}”${todo.minutes ? `, planned for ${lengthText(todo.minutes)}` : ''}. So I can plan the next one right.`,
+      lengthChoices(todo.minutes).map((m) => ({ label: lengthText(m), run: () => { void answer(m) } })),
+      { label: 'Undo', run: undo },
+    )
+  }, [run])
+
   const toggle = useCallback((todo: Todo) => {
     if (todo.id === DRAFT_ID) return
     const done = !todo.done
@@ -282,8 +304,11 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
       }, true)
     }
 
-    // Tuck has a word for a to-do ticked off, and needs the lists as they were before it. The word carries the way back.
-    if (done && !todo.prayerKey) window.dispatchEvent(new CustomEvent(TICKED, { detail: { id: todo.id, undo } }))
+    // A repeating to-do whose real length is still to learn is asked about instead (src/lib/how-long.ts): on its own day,
+    // when memory is fresh, and once a day at most, so the asking stays rare.
+    const ask = done && !!todo.askLength && !todo.prayerKey && todo.when === todayStr() && safeGet('local', ASKED_KEY) !== todayStr()
+    // Otherwise Tuck has a word for a to-do ticked off, and needs the lists as they were before it. The word carries the way back.
+    if (done && !todo.prayerKey && !ask) window.dispatchEvent(new CustomEvent(TICKED, { detail: { id: todo.id, undo } }))
     set(done)
     run(async () => {
       const res = await send(done)
@@ -291,8 +316,9 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
       spawnedId = spawned?.id
       answered()
       record(`${done ? 'Completed' : 'Unticked'} “${todo.title || 'New to-do'}”`, undo)
+      if (ask && res.ok) askLength(todo, () => { void undo() })
     }, true)
-  }, [run, record])
+  }, [run, record, askLength])
 
   const resolveEvent = useCallback((event: DayEvent, status: EventStatus | null) => {
     const name = event.title.trim() || 'Event'

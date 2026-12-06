@@ -876,6 +876,8 @@
 }
 .acture-toast-actions [role="button"]:hover { background: var(--island-chip-hover); }
 .acture-toast-actions [role="button"][data-primary="true"] { background: var(--sileo-state-warning); color: var(--island-on-tone); }
+.acture-toast-actions [role="button"][data-quiet="true"] { background: transparent; color: var(--island-ink); opacity: 0.75; flex: 0 1 auto; }
+.acture-toast-actions [role="button"][data-quiet="true"]:hover { background: var(--island-chip-hover); opacity: 1; }
 .acture-toast-actions [role="button"]:focus-visible { outline: 2px solid var(--island-ink); outline-offset: 2px; }
 /* Only the visible shape reacts to the pointer, not the 350px box around it. */
 .acture-island [data-sileo-viewport] [data-sileo-toast] { pointer-events: none; }

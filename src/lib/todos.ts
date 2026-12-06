@@ -1,5 +1,6 @@
 import type { Node, Edge } from '@/lib/db/schema'
 import { addDays, eventOccursOn } from '@/lib/date'
+import { answersOf, worthAsking } from '@/lib/how-long'
 import { blockOccursOn, firmnessOf } from '@/lib/sessions'
 import { statusOn, type EventStatus } from '@/lib/event-status'
 import { displayName } from '@/lib/graph/naming'
@@ -49,6 +50,8 @@ export interface Todo {
   timePlanned: boolean
   /** How long it takes, in minutes, when known. */
   minutes: number | null
+  /** Ticking it asks how long it took: the planner still has its length to learn (src/lib/how-long.ts). */
+  askLength?: boolean
   tags: string[]
   checklist: ChecklistItem[]
   /** The project or area it sits in. */
@@ -280,6 +283,14 @@ export function buildTodos({
   }
 
   const prayerTime = new Map((prayers ?? []).map((t) => [t.key, t.time]))
+  // What each repeating to-do's finished rounds said they took (src/lib/how-long.ts).
+  const finishedRounds = new Map<number, Node[]>()
+  for (const n of nodes) {
+    const p = props(n)
+    if (n.type !== 'Task' || p.status !== 'done' || typeof p.took !== 'number') continue
+    const series = typeof p.seriesId === 'number' ? p.seriesId : n.id
+    finishedRounds.set(series, [...(finishedRounds.get(series) ?? []), n])
+  }
   const todos: Todo[] = []
 
   for (const n of nodes) {
@@ -341,6 +352,10 @@ export function buildTodos({
         order: typeof p.order === 'number' ? p.order : n.id,
         repeats: typeof recurrence?.frequency === 'string' ? recurrence.frequency : null,
         repeatDays: daysFor(recurrence?.frequency, (recurrence as { daysOfWeek?: unknown } | undefined)?.daysOfWeek),
+        ...(worthAsking(
+          { repeats: typeof recurrence?.frequency === 'string', prayer: false, done, minutes: typeof p.estimatedMinutes === 'number' && p.estimatedMinutes > 0 ? p.estimatedMinutes : null },
+          answersOf(finishedRounds.get(typeof p.seriesId === 'number' ? p.seriesId : n.id) ?? []),
+        ) ? { askLength: true } : {}),
         ...reminderFields(p),
         priority: p.priority === 'high' || p.priority === 'low' ? p.priority : null,
       })
