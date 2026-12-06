@@ -953,6 +953,7 @@ export function TodoView({
               onAttended={(e) => resolveEvent(e, 'attended')}
               onToggle={complete}
               onPlace={(t, time) => patch(t.id, { time })}
+              onResize={(t, time, minutes) => patch(t.id, { time, minutes })}
             />
           ) : <>
           {eventRows(todayEvents, true)}

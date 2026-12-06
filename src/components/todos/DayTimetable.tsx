@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, MapPin, Moon } from 'lucide-react'
 import type { DayEvent, Todo } from '@/lib/todos'
-import { DEFAULT_MINUTES, hoursFor, layout, timeAt, toClock, toMinutes } from '@/lib/timetable'
+import { DEFAULT_MINUTES, SNAP, hoursFor, layout, timeAt, toClock, toMinutes } from '@/lib/timetable'
 import { wallNow } from '@/lib/wallclock'
 import { TodoCheck } from './parts'
 
@@ -27,6 +27,9 @@ const MIN_PX = 26
 const MIN_SPAN = (MIN_PX / HOUR_PX) * 60
 /** How long a prayer is drawn when it has no length of its own. */
 const PRAYER_MINUTES = 15
+/** The longest a to-do can be stretched to (as the route keeps it) and the shortest. */
+const MAX_MINUTES = 8 * 60
+const MIN_MINUTES = SNAP
 /** The mouse has to move this far before a press becomes a drag, so a click stays a click. */
 const DRAG_PX = 5
 
@@ -60,9 +63,32 @@ interface Props {
   onAttended: (e: DayEvent) => void
   onToggle: (t: Todo) => void
   onPlace: (t: Todo, time: string | null) => void
+  /** A block stretched from its top or bottom edge: its new start and length. */
+  onResize: (t: Todo, time: string, minutes: number) => void
 }
 
 const STATUS = { attended: 'went', cancelled: 'cancelled', missed: 'didn’t go' } as const
+
+/** While an edge is held, the whole page shows the resize cursor and selects no text; null lets go. */
+function holdPage(cursor: string | null) {
+  document.body.style.userSelect = cursor ? 'none' : ''
+  document.body.style.cursor = cursor ?? ''
+}
+
+/** A block's top or bottom edge, which stretches it (DayTimetable's `grab`). The bottom one has a grip. */
+function Edge({ edge, held = false, onGrab }: { edge: 'start' | 'end'; held?: boolean; onGrab: (e: React.PointerEvent<HTMLElement>) => void }) {
+  return (
+    <div
+      data-resize={edge}
+      aria-hidden
+      onPointerDown={onGrab}
+      onClick={(e) => e.stopPropagation()}
+      className={`absolute left-0 right-0 z-10 flex cursor-ns-resize touch-none justify-center ${edge === 'start' ? 'top-0 h-[7px]' : 'bottom-0 h-[9px] max-md:h-3.5 items-end pb-[2px]'}`}
+    >
+      {edge === 'end' && <span className={`h-[3px] w-6 rounded-full bg-foreground/40 transition-opacity md:opacity-0 md:group-hover/blk:opacity-100 ${held ? 'md:opacity-100' : ''}`} />}
+    </div>
+  )
+}
 
 /** The nearest ancestor that scrolls, so a drag near the edge can move the page. */
 function scrollerOf(el: HTMLElement | null): HTMLElement | null {
@@ -73,7 +99,7 @@ function scrollerOf(el: HTMLElement | null): HTMLElement | null {
   return null
 }
 
-export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, onOpen, onOpenEvent, onAttended, onToggle, onPlace }: Props) {
+export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, onOpen, onOpenEvent, onAttended, onToggle, onPlace, onResize }: Props) {
   const grid = useRef<HTMLDivElement>(null)
   const tray = useRef<HTMLDivElement>(null)
   const nowLine = useRef<HTMLDivElement>(null)
@@ -81,6 +107,8 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
   const [drag, setDrag] = useState<Drag | null>(null)
   /** On a phone: the to-do picked in the tray, waiting for an hour to be tapped. */
   const [picked, setPlacing] = useState<Todo | null>(null)
+  /** A block being stretched: where it starts and ends while the edge is held. */
+  const [stretch, setStretch] = useState<{ id: number; start: number; end: number } | null>(null)
   const pointer = useRef<string>('mouse')
   const justDragged = useRef(false)
 
@@ -121,7 +149,9 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
   for (const t of todos) {
     if (!t.time) continue
     const start = toMinutes(t.time)
-    blocks.push({ kind: 'todo', key: `t${t.id}`, todo: t, start, end: start + (t.minutes ?? (t.prayerKey ? PRAYER_MINUTES : DEFAULT_MINUTES)) })
+    const end = start + (t.minutes ?? (t.prayerKey ? PRAYER_MINUTES : DEFAULT_MINUTES))
+    const held = stretch?.id === t.id ? stretch : null
+    blocks.push({ kind: 'todo', key: `t${t.id}`, todo: t, start: held?.start ?? start, end: held?.end ?? end })
   }
   for (const e of events) {
     if (!e.time) continue
@@ -140,7 +170,7 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
     pointer.current = e.pointerType
     // A finger scrolls the page; on a phone a to-do is placed by tapping (below).
     if (e.pointerType === 'touch' || e.button !== 0 || t.prayerKey || t.done) return
-    if ((e.target as HTMLElement).closest('button')) return
+    if ((e.target as HTMLElement).closest('button,[data-resize]')) return
     const r = e.currentTarget.getBoundingClientRect()
     const start = { x: e.clientX, y: e.clientY }
     const offX = e.clientX - r.left
@@ -200,6 +230,42 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
       if (at.time && at.time !== t.time) onPlace(t, at.time)
       else if (at.tray && t.time) onPlace(t, null)
     }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+
+  // ── Stretching, from the top or bottom edge ──────────────────────────
+  /*
+   * The bottom edge changes how long it takes; the top edge changes when it
+   * starts and keeps its end. Both follow the pointer to the quarter hour
+   * (mouse, pen or finger: the edge takes the touch, not the page), and
+   * letting go is one change, which also agrees to a time the planner chose.
+   */
+  function grab(e: React.PointerEvent<HTMLElement>, t: Todo, edge: 'start' | 'end', start: number, end: number) {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    e.preventDefault()
+    const y0 = e.clientY
+    let cur = { start, end }
+    const move = (ev: PointerEvent) => {
+      const d = Math.round((((ev.clientY - y0) / HOUR_PX) * 60) / SNAP) * SNAP
+      cur = edge === 'end'
+        ? { start, end: Math.max(start + MIN_MINUTES, Math.min(end + d, start + MAX_MINUTES, 24 * 60)) }
+        : { start: Math.min(end - MIN_MINUTES, Math.max(start + d, end - MAX_MINUTES, 0)), end }
+      setStretch({ id: t.id, ...cur })
+    }
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      holdPage(null)
+      justDragged.current = true
+      window.setTimeout(() => { justDragged.current = false }, 0)
+      setStretch(null)
+      if (ev.type === 'pointerup' && (cur.start !== start || cur.end !== end)) onResize(t, toClock(cur.start), cur.end - cur.start)
+    }
+    holdPage('ns-resize')
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', up)
@@ -407,7 +473,7 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
                 onPointerDown={(e) => press(e, t)}
                 onClick={() => { if (!justDragged.current && !prayer) onOpen(t) }}
                 title={`${t.title} · ${minutesLabel(b.start, b.end)}${t.timePlanned ? ' · planned, not yet agreed' : ''}`}
-                className={`absolute overflow-hidden rounded-md px-2 py-[3px] select-none ${
+                className={`group/blk absolute overflow-hidden rounded-md px-2 py-[3px] select-none ${
                   prayer
                     ? 'border-l-[3px] border-emerald-600/60 bg-emerald-600/[0.09] cursor-default'
                     : t.timePlanned
@@ -426,9 +492,19 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
                     {minutesLabel(b.start, b.end)}{t.timePlanned && ' · planned'}
                   </div>
                 )}
+                {/* The edges stretch it: hover one for the resize cursor; on a phone the grip at the bottom shows where. */}
+                {!prayer && !t.done && <Edge edge="start" onGrab={(e) => grab(e, t, 'start', b.start, b.end)} />}
+                {!prayer && !t.done && <Edge edge="end" held={stretch?.id === t.id} onGrab={(e) => grab(e, t, 'end', b.start, b.end)} />}
               </div>
             )
           })}
+
+          {/* While a block is stretched, its new times beside it. */}
+          {stretch && (
+            <div aria-hidden className="pointer-events-none absolute right-1 z-30 rounded-md bg-foreground px-1.5 text-[length:calc(11.5px*var(--ts))] font-semibold leading-[20px] tabular-nums text-background shadow" style={{ top: y(stretch.end) + 4 }}>
+              {minutesLabel(stretch.start, stretch.end)} · {inMinutes(stretch.end - stretch.start)}
+            </div>
+          )}
 
           {/* Now: the part of the day that has gone is shaded, and the line carries the time in the hours' column. */}
           {now !== null && now > from * 60 && (
