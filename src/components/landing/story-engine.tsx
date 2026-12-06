@@ -58,11 +58,11 @@ export function Ring({ v, size, color }: { v: number; size: number; color: strin
   )
 }
 
-/** The Acture mark on its Ink tile, in Glow: the app icon. Below 32px it uses the small-size cut. */
+/** The Acture mark on its Ink tile, in Glow: the app icon. Below 32px the A fills more of the tile, so its steps still show. */
 export function Mark({ size }: { size: number }) {
   return (
     <span style={{ display: 'inline-grid', placeItems: 'center', width: size, height: size, borderRadius: '28%', background: INK, color: GLOW, flex: 'none' }} aria-hidden>
-      <ActureMark small={size < 32} title="" className="block w-[64%] h-[64%]" />
+      <ActureMark title="" className={`block ${size < 32 ? 'w-[80%] h-[80%]' : 'w-[64%] h-[64%]'}`} />
     </span>
   )
 }

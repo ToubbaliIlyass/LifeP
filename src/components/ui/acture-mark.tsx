@@ -23,9 +23,6 @@ export const GLOW = '#f9a620'
 /** The symbol, in its own box (32.3 36.0 200.0 184.0). */
 export const MARK_VIEWBOX = '32.3 36.0 200.0 184.0'
 export const MARK_PATH = 'M32.3 205 L32.3 172.59 A13.92 13.92 0 0 1 46.22 158.67 L57.3 158.67 A4 4 0 0 0 61.3 154.67 L61.3 111.25 A13.92 13.92 0 0 1 75.22 97.33 L86.3 97.33 A4 4 0 0 0 90.3 93.33 L90.3 51 A15 15 0 0 1 105.3 36 L135.8 36 A15 15 0 0 1 149.36 44.59 L222.18 198.59 A15 15 0 0 1 208.62 220 L168.83 220 A5 5 0 0 1 164 216.29 L152.96 175.11 A1.5 1.5 0 0 0 151.51 174 L113.09 174 A1.5 1.5 0 0 0 111.64 175.11 L100.6 216.29 A5 5 0 0 1 95.77 220 L47.3 220 A15 15 0 0 1 32.3 205 Z M133.46 102.33 L145.29 146.49 A1.2 1.2 0 0 1 144.13 148 L120.47 148 A1.2 1.2 0 0 1 119.31 146.49 L131.14 102.33 A1.2 1.2 0 0 1 133.46 102.33 Z'
-/** The small-size symbol, for 16 to 24 px (0 0 256 256). */
-export const SMALL_VIEWBOX = '0 0 256 256'
-export const SMALL_PATH = 'M32.3 208 L32.3 140 A12 12 0 0 1 44.3 128 L72.8 128 A3 3 0 0 0 75.8 125 L75.8 48 A12 12 0 0 1 87.8 36 L137.7 36 A12 12 0 0 1 148.55 42.87 L224.2 202.87 A12 12 0 0 1 213.35 220 L178.05 220 A4 4 0 0 1 174.26 217.27 L162.12 181.02 A1.5 1.5 0 0 0 160.69 180 L103.91 180 A1.5 1.5 0 0 0 102.48 181.02 L90.34 217.27 A4 4 0 0 1 86.55 220 L44.3 220 A12 12 0 0 1 32.3 208 Z M133.44 95.4 L151.87 150.42 A1.2 1.2 0 0 1 150.73 152 L113.87 152 A1.2 1.2 0 0 1 112.73 150.42 L131.16 95.4 A1.2 1.2 0 0 1 133.44 95.4 Z'
 /** The wordmark: the symbol placed with WORDMARK_A, then "cture". */
 export const WORDMARK_VIEWBOX = '0 0 657.48 151.51'
 export const WORDMARK_A = 'translate(-25.54 -28.47) scale(0.79)'
@@ -38,10 +35,15 @@ export const STACKED_NAME = 'M30.322265625 375.3779296875C40.9423828125 375.3779
 type Props = { className?: string; title?: string }
 const label = (title?: string) => (title === '' ? { 'aria-hidden': true as const } : { role: 'img', 'aria-label': title ?? 'Acture' })
 
-export function ActureMark({ className, title, small = false }: Props & { small?: boolean }) {
+/*
+ * One A at every size. The kit's two-step "small-size cut" read as a broken A
+ * in a browser tab, so small places draw this same mark, bigger in its tile
+ * (ActureLogo `small`), and the favicon is cut from it too.
+ */
+export function ActureMark({ className, title }: Props) {
   return (
-    <svg viewBox={small ? SMALL_VIEWBOX : MARK_VIEWBOX} xmlns="http://www.w3.org/2000/svg" className={className} {...label(title)}>
-      <path fill="currentColor" fillRule="evenodd" d={small ? SMALL_PATH : MARK_PATH} />
+    <svg viewBox={MARK_VIEWBOX} xmlns="http://www.w3.org/2000/svg" className={className} {...label(title)}>
+      <path fill="currentColor" fillRule="evenodd" d={MARK_PATH} />
     </svg>
   )
 }
@@ -64,11 +66,11 @@ export function ActureStacked({ className, title }: Props) {
   )
 }
 
-/** The symbol on its own Ink tile (corner radius 28%, as the app icon), in Glow. `small` for 16 to 24 px. */
+/** The symbol on its own Ink tile (corner radius 28%, as the app icon), in Glow. `small` (16 to 24 px) fills more of the tile, so the steps still show. */
 export function ActureLogo({ className, small = false }: { className?: string; small?: boolean }) {
   return (
     <span className={`inline-grid place-items-center rounded-[28%] ${className ?? ''}`} style={{ background: INK, color: GLOW }}>
-      <ActureMark small={small} title="" className="w-[64%] h-[64%]" />
+      <ActureMark title="" className={small ? 'w-[80%] h-[80%]' : 'w-[64%] h-[64%]'} />
     </span>
   )
 }
