@@ -2,7 +2,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Edge, Node } from '@/lib/db/schema'
 import { collectEvidence, collectVotes, identityForTodo, nextHue, tally, type Identity, type Vote } from './identity'
-import { cityLayout, pathLayout, skyLayout, skyMilestone, spiral, STRIDE } from './world-layout'
 
 const TODAY = '2026-10-22'
 let nid = 1
@@ -62,51 +61,6 @@ test('tally counts all time and the last seven days, the everyday last', () => {
 
 test('a new identity gets a colour nobody is wearing', () => {
   assert.equal(nextHue([{ hue: 0 }, { hue: 2 }]), 1)
-})
-
-const many = (n: number, groups: number): Vote[] => Array.from({ length: n }, (_, i) => [n - i, i % (groups + 1) === groups ? -1 : i % (groups + 1)])
-
-test('every world has a place for every vote, and the same one every time', () => {
-  const votes = many(400, 3)
-  const seeds = [7, 8, 9]
-  const sky = skyLayout(votes, 3, seeds)
-  const path = pathLayout(votes, seeds)
-  const city = cityLayout(votes, 3, seeds)
-  assert.equal(sky.stars.length, 400)
-  assert.equal(path.stones.length, 400)
-  assert.equal(city.floors.length, 400)
-  assert.deepEqual(skyLayout(votes, 3, seeds).stars[123], sky.stars[123])
-  assert.deepEqual(cityLayout(votes, 3, seeds).floors[321], city.floors[321])
-  for (const s of sky.stars) assert.ok(s.p.every(Number.isFinite))
-})
-
-test('sky: a constellation’s bright stars come at its milestones, joined into one figure', () => {
-  const votes: Vote[] = Array.from({ length: 60 }, () => [0, 0])
-  const sky = skyLayout(votes, 1, [1])
-  const bright = sky.stars.filter((s) => s.bright).length
-  let expected = 0
-  while (skyMilestone(expected) <= 60) expected++
-  assert.equal(bright, expected)
-  // A tree: one line fewer than stars.
-  assert.equal(sky.lines.length, bright - 1)
-  assert.equal(sky.labels.length, 1)
-})
-
-test('path: one stride a step, laid ahead of today', () => {
-  const path = pathLayout(many(10, 1))
-  const [a, b] = [path.stones[3].p, path.stones[4].p]
-  assert.ok(Math.hypot(a[0] - b[0], a[2] - b[2]) < STRIDE + 0.5)
-  assert.ok(path.line.length / 2 * 0.25 > path.end)
-})
-
-test('city: buildings rise floor by floor, and a crowded district takes the next block', () => {
-  const city = cityLayout(Array.from({ length: 30 }, () => [0, 0] as Vote), 1, [1])
-  const first = city.floors.filter((f) => f.building === 0)
-  first.forEach((f, i) => assert.ok(Math.abs(f.p[1] - (i + 0.5) * 0.42) < 1e-9))
-  assert.equal(city.blocks.length, 1)
-  const big = cityLayout(Array.from({ length: 2000 }, () => [0, 0] as Vote), 1, [1])
-  assert.ok(big.blocks.length > 1)
-  assert.deepEqual(spiral(3), [[1, 0], [1, 1], [0, 1]])
 })
 
 test('a new identity finds the lists, to-dos and tags that sound like it', async () => {

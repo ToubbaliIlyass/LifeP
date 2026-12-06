@@ -7,7 +7,6 @@ import {
   FAQ, Icon, Mark, PAL, Ring, STORY_VH, Wave, clamp, eo, frame, lerp,
   type Frame, type Row, type Theme,
 } from './story-engine'
-import { WhyStory } from './WhyStory'
 import { Tuck } from '@/components/ui/Tuck'
 import { ActureWordmark, GLOW, INK, MARK_PATH, MARK_VIEWBOX, WORDMARK_CTURE, WORDMARK_VIEWBOX } from '@/components/ui/acture-mark'
 
@@ -23,11 +22,36 @@ import { ActureWordmark, GLOW, INK, MARK_PATH, MARK_VIEWBOX, WORDMARK_CTURE, WOR
  * real app: Open Acture, and Start today — Google sign-in, through Supabase.
  *
  * The day ends by flying into the app's icon until its dark tile is the
- * whole screen, and the second story takes over on that same dark: why it
- * works, and the world it can grow (WhyStory.tsx).
+ * whole screen, and the closing screen (Closing) says it in one line on that
+ * same dark, with the doors in.
  */
 
 const INTRO_END = 5.8
+
+/** After the story: one screen on its dark, saying what Acture is, with the doors in. Tells the bar when it has the screen. */
+function Closing({ zoomed, onActive, children }: { zoomed: CSSProperties; onActive: (on: boolean) => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || !('IntersectionObserver' in window)) return
+    // "Has the screen" means it covers the middle of it, as the story's own dark does.
+    const io = new IntersectionObserver(([e]) => onActive(e.isIntersecting), { rootMargin: '-50% 0px -50% 0px' })
+    io.observe(el)
+    return () => { io.disconnect(); onActive(false) }
+  }, [onActive])
+  return (
+    <section ref={ref} style={{ ...zoomed, position: 'relative', zIndex: 1, minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 'clamp(96px,12vw,140px) 24px', background: '#141415', color: '#f4f3f0' }}>
+      <div style={{ maxWidth: 760, display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
+        <span style={{ fontSize: 13, fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase', color: '#F5A524' }}>That’s Acture</span>
+        <h2 style={{ margin: '14px 0 0', fontSize: 'clamp(38px,5.6vw,72px)', fontWeight: 700, letterSpacing: '-0.045em', lineHeight: 1, textWrap: 'balance' }}>Say it once. It finds the time.</h2>
+        <p style={{ margin: '18px 0 0', maxWidth: 560, fontSize: 'clamp(16px,1.6vw,19px)', lineHeight: 1.5, color: '#bdbab4', textWrap: 'pretty' }}>
+          A calm list that plans your day around your classes, shifts and prayers, and gets it more right every week. Nothing to keep up: no points, no streaks.
+        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 28 }}>{children}</div>
+      </div>
+    </section>
+  )
+}
 
 /** One to-do row, as the app draws it. */
 function TodoRow({ r, th, visible = true, bg }: { r: Row; th: Theme; visible?: boolean; bg?: string }) {
@@ -172,8 +196,8 @@ export function StoryLanding() {
   const [faqOpen, setFaqOpen] = useState(0)
   const [faqSeen, setFaqSeen] = useState(false)
   const [signingIn, setSigningIn] = useState(false)
-  /** The second story has the screen: the bar goes dark with it. */
-  const [whyActive, setWhyActive] = useState(false)
+  /** The closing screen has the screen: the bar goes dark with it. */
+  const [closingActive, setClosingActive] = useState(false)
   const storyRef = useRef<HTMLElement>(null)
   const navMarkRef = useRef<HTMLSpanElement>(null)
   const heroRef = useRef<HTMLDivElement>(null)
@@ -261,7 +285,7 @@ export function StoryLanding() {
   const F: Frame = frame(W, VH, sp, lt, heroH)
   const zoomed: CSSProperties = k === 1 ? {} : { zoom: k }
   // Dark for the evening, for the icon filling the screen, and for the story after it.
-  const dark = F.dark || F.dv.grow > 0.6 || whyActive
+  const dark = F.dark || F.dv.grow > 0.6 || closingActive
   const it = lt - 2.15
   const fadeUp = (t0: number) => { const p = eo((it - t0) / 0.6); return { opacity: p, transform: `translateY(${((1 - p) * 14).toFixed(1)}px)` } }
   const heroLine = 'Say it. Plan it. Do it.'
@@ -290,7 +314,6 @@ export function StoryLanding() {
           {W >= 760 && (
             <>
               <a href="#ch1" className="hover:opacity-75" style={{ display: 'flex', alignItems: 'center', height: 32, padding: '0 12px', borderRadius: 999, fontSize: 14, fontWeight: 500, color: navMute, textDecoration: 'none' }}>What it does</a>
-              <a href="#why" className="hover:opacity-75" style={{ display: 'flex', alignItems: 'center', height: 32, padding: '0 12px', borderRadius: 999, fontSize: 14, fontWeight: 500, color: navMute, textDecoration: 'none' }}>Why it works</a>
               <a href="#faq" className="hover:opacity-75" style={{ display: 'flex', alignItems: 'center', height: 32, padding: '0 12px', borderRadius: 999, fontSize: 14, fontWeight: 500, color: navMute, textDecoration: 'none' }}>Questions</a>
               <span style={{ width: 1, height: 16, margin: '0 6px', background: navBd }} />
             </>
@@ -401,19 +424,11 @@ export function StoryLanding() {
           </div>
         </section>
 
-        {/* ── The second story: why it works, and the world ── */}
-        <WhyStory
-          W={W}
-          VH={VH}
-          k={k}
-          onActive={setWhyActive}
-          buttons={(
-            <>
-              <a href="/app" className="hover:opacity-[.88]" style={{ ...BTN_DARK, background: '#fefffe', color: '#1b1c1f' }}>Open Acture</a>
-              <a href="#faq" className="hover:!bg-white/[.06]" style={{ ...BTN_LIGHT, background: 'transparent', color: '#f4f3f0', border: '1px solid rgba(255,255,255,.18)' }}>Questions ↓</a>
-            </>
-          )}
-        />
+        {/* ── The close: on the dark the story ends on, what Acture is, in a line ── */}
+        <Closing zoomed={zoomed} onActive={setClosingActive}>
+          <a href="/app" className="hover:opacity-[.88]" style={{ ...BTN_DARK, background: '#fefffe', color: '#1b1c1f' }}>Open Acture</a>
+          <a href="#faq" className="hover:!bg-white/[.06]" style={{ ...BTN_LIGHT, background: 'transparent', color: '#f4f3f0', border: '1px solid rgba(255,255,255,.18)' }}>Questions ↓</a>
+        </Closing>
 
         {/* ── Questions ── */}
         {/* Above the pinned picture of the story before it, which fades out underneath. */}
@@ -480,7 +495,7 @@ export function StoryLanding() {
                 <span style={{ fontSize: 14, lineHeight: 1.55, color: '#a6a39e' }}>Things, but it listens. A calm to-do list you talk to, that learns when you really get things done.</span>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '36px 64px' }}>
-                <FooterCol title="The app" links={[['What it does', '#ch1'], ['Why it works', '#why'], ['Questions', '#faq']]} />
+                <FooterCol title="The app" links={[['What it does', '#ch1'], ['Questions', '#faq']]} />
                 <FooterCol title="Read more" links={[['Voice to-do list', '/voice-to-do-list'], ['Day planner', '/day-planner'], ['A Things alternative', '/things-alternative']]} />
                 <FooterCol title="Get in" links={[['Open Acture', '/app'], ['Start today', '/login']]} />
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 14, maxWidth: 240 }}>

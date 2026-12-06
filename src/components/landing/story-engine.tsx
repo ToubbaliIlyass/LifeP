@@ -185,7 +185,7 @@ export function frame(W: number, VH: number, sp: number, introT: number, heroH: 
   const A = POSES[c], B = POSES[Math.min(NCH - 1, c + 1)], k = c < NCH - 1 ? ease(seg(0.7, 1)) : 0
   const Pz = Object.fromEntries((Object.keys(A) as (keyof Pose)[]).map((key) => [key, lerp(A[key], B[key], k)])) as unknown as Pose
   // The end: the icon grows until its dark tile is the whole screen, and the
-  // mark on it fades — the dark the next story (WhyStory) starts on.
+  // mark on it fades — the dark the closing screen (StoryLanding's Closing) sits on.
   const grow = c === NCH - 1 ? ease(seg(0.2, 0.8)) : 0
   if (grow > 0) {
     Pz.cx = lerp(Pz.cx, W / 2, grow); Pz.cy = lerp(Pz.cy, VH / 2, grow)
