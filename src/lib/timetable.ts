@@ -11,9 +11,12 @@
 export const DEFAULT_MINUTES = 30
 /** Times snap to this, in minutes. */
 export const SNAP = 15
-/** The grid always covers at least these hours; earlier or later items widen it. */
-export const DAY_START = 7
-export const DAY_END = 22
+/**
+ * The grid is the whole day, midnight to midnight: it opens at now and
+ * scrolls, so evening and night are always there to plan into.
+ */
+export const DAY_START = 0
+export const DAY_END = 24
 
 export const toMinutes = (hhmm: string) => {
   const [h, m] = hhmm.split(':').map(Number)
@@ -57,7 +60,7 @@ export function layout<T extends Span>(items: T[], minSpan = 0): Laid<T>[] {
   return out
 }
 
-/** The hours the grid shows: DAY_START to DAY_END, wider when something is earlier or later. */
+/** The hours the grid shows: DAY_START to DAY_END, and never less than what is on it. */
 export function hoursFor(spans: Span[]): { from: number; to: number } {
   let from = DAY_START
   let to = DAY_END

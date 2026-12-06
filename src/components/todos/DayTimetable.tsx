@@ -249,7 +249,9 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
         </div>
         {open && !open.time && <ul className="mb-2">{renderOpen(open)}</ul>}
         {untimed.length === 0 && allDay.length === 0 ? (
-          <p className="text-[length:calc(13px*var(--ts))] text-muted-foreground/80">Everything today has a time.</p>
+          <p className="text-[length:calc(13px*var(--ts))] text-muted-foreground/80">
+            {todos.length || events.length ? 'Everything today has a time.' : 'Nothing on today yet. Add a to-do with +, then drag it onto an hour.'}
+          </p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {allDay.map((e) => (
@@ -325,7 +327,7 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
         {Array.from({ length: to - from + 1 }, (_, i) => (
           <div key={i} aria-hidden className="pointer-events-none absolute left-0 right-0 flex items-center" style={{ top: i * HOUR_PX }}>
             <span className="w-12 max-md:w-11 -translate-y-1/2 pr-2.5 text-right tabular-nums text-[length:calc(11.5px*var(--ts))] max-md:text-[length:calc(12px*var(--ts))] text-muted-foreground/80">
-              {from + i === 24 || (now !== null && Math.abs(now - (from + i) * 60) < 14) ? '' : `${String(from + i).padStart(2, '0')}:00`}
+              {now !== null && Math.abs(now - (from + i) * 60) < 14 ? '' : `${String(from + i).padStart(2, '0')}:00`}
             </span>
             <span className="flex-1 border-t border-border/60" />
           </div>

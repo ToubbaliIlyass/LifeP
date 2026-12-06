@@ -939,7 +939,8 @@ export function TodoView({
             ready && <>{DAYS[d.getDay()]}, {d.getDate()} {MONTHS_LONG[d.getMonth()]}{planNote && <span className="ml-2 text-foreground/70">· {planNote}</span>}</>,
           )}
           {tagBar(all)}
-          {dayMode === 'timetable' && (all.length > 0 || todayEvents.length > 0 || settled.length > 0) ? (
+          {/* The timetable shows even on a clear day: the hours and now are something to plan into. */}
+          {dayMode === 'timetable' ? (
             <DayTimetable
               todos={f}
               events={[...todayEvents, ...settled]}

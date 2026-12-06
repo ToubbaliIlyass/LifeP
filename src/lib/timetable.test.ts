@@ -23,11 +23,11 @@ test('a short block is laid out as tall as it is drawn', () => {
   assert.deepEqual(layout([at('12:00', '12:05'), at('12:10', '12:15')]).map((b) => b.lanes), [1, 1])
 })
 
-test('the grid widens for an early prayer and a late event', () => {
-  assert.deepEqual(hoursFor([]), { from: 7, to: 22 })
-  assert.deepEqual(hoursFor([at('05:12', '05:30'), at('22:30', '23:15')]), { from: 5, to: 24 })
+test('the grid is the whole day, whatever is on it', () => {
+  assert.deepEqual(hoursFor([]), { from: 0, to: 24 })
+  assert.deepEqual(hoursFor([at('05:12', '05:30'), at('22:30', '23:15')]), { from: 0, to: 24 })
   // Past midnight is clipped to the day.
-  assert.deepEqual(hoursFor([{ start: toMinutes('23:30'), end: 24 * 60 + 60 }]), { from: 7, to: 24 })
+  assert.deepEqual(hoursFor([{ start: toMinutes('23:30'), end: 24 * 60 + 60 }]), { from: 0, to: 24 })
 })
 
 test('a point on the grid is a time, snapped to a quarter hour', () => {
