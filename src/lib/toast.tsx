@@ -23,6 +23,21 @@ import type { TuckState } from '@/lib/tuck/states'
 export type Tone = 'success' | 'info' | 'action' | 'warning' | 'error' | 'loading'
 
 /** Sileo reads `id` at runtime (same id replaces, not stacks) but its published types leave it out. */
+/*
+ * One toast at a time. Every toast is drawn in the same Sileo slot (ISLAND),
+ * so a new one takes the place of whatever is up instead of stacking under
+ * it. The ids call sites pass are kept here only to know which toast is the
+ * one on screen.
+ *
+ * A toast that stays until it is no longer true (offline, saving, a reminder)
+ * never pushes out one that goes by itself: it waits, and shows once that one
+ * has gone. If a timed toast arrives while a standing one is up, the standing
+ * one steps aside and comes back afterwards, for as long as it is still true.
+ */
+const ISLAND = 'acture-island'
+let current: string | null = null
+/** Standing toasts that are still true, oldest first: how to draw each again. */
+const standing = new Map<string, () => void>()
 type Opts = SileoOptions & { id?: string }
 
 const POSE: Record<Tone, TuckState> = {
@@ -71,7 +86,7 @@ function disarm(id: string) {
 
 function arm(id: string, ms: number) {
   disarm(id)
-  timers.set(id, setTimeout(() => { timers.delete(id); deadlines.delete(id); sileo.dismiss(id) }, ms))
+  timers.set(id, setTimeout(() => { timers.delete(id); deadlines.delete(id); drop(id) }, ms))
 }
 
 function hold() {
@@ -97,8 +112,35 @@ function listen() {
   document.addEventListener('pointercancel', release)
 }
 
-function show(tone: Tone, o: Opts & { pose?: TuckState; bare?: boolean; sound?: boolean }) {
-  const { pose, bare, sound, ...rest } = o
+/** Take a toast away. If it was the one on screen, the newest standing toast still true takes its place. */
+function drop(id: string) {
+  standing.delete(id)
+  disarm(id)
+  deadlines.delete(id)
+  if (current !== id) return
+  current = null
+  const next = [...standing.values()].pop()
+  if (next) next()
+  else sileo.dismiss(ISLAND)
+}
+
+function show(tone: Tone, o: Opts & { pose?: TuckState; bare?: boolean; sound?: boolean }): string {
+  const id = o.id ?? `acture-${tone}`
+  if (!o.duration) {
+    // Standing: remembered for as long as it is true, drawn now only if no timed toast is up.
+    standing.delete(id)
+    standing.set(id, () => draw(tone, { ...o, sound: false }))
+    if (current && current !== id && !standing.has(current)) return id
+  }
+  return draw(tone, o)
+}
+
+function draw(tone: Tone, o: Opts & { pose?: TuckState; bare?: boolean; sound?: boolean }): string {
+  const { pose, bare, sound, id: given, ...rest } = o
+  const id = given ?? `acture-${tone}`
+  // Whatever was up gives way: a timed one is finished with, a standing one waits in `standing`.
+  if (current && current !== id) { disarm(current); deadlines.delete(current) }
+  current = id
   if (sound !== false) playToast(tone)
   const p = pose ?? POSE[tone]
   const hasBody = o.description !== undefined && o.description !== null && o.description !== ''
@@ -110,7 +152,7 @@ function show(tone: Tone, o: Opts & { pose?: TuckState; bare?: boolean; sound?: 
     : o.description
   const ms = o.duration
   // duration: null, so Sileo never dismisses; the timer above does.
-  const id = sileo.show({ ...rest, duration: null, description, type: tone, icon: hasBody ? NO_ICON : tuck(p, 30) } as Opts)
+  sileo.show({ ...rest, id: ISLAND, duration: null, description, type: tone, icon: hasBody ? NO_ICON : tuck(p, 30) } as Opts)
   if (ms) {
     listen()
     deadlines.set(id, Date.now() + ms)
@@ -128,7 +170,7 @@ export function toastUndo(title: string, detail: string, undo: () => void, id = 
     id, title, description: detail, duration: UNDO_MS, pose,
     // Undo is always red, whatever the toast's own tone: it is the one button that takes something back.
     styles: { button: 'acture-undo-btn' },
-    button: { title: 'Undo', onClick: () => { sileo.dismiss(id); undo() } },
+    button: { title: 'Undo', onClick: () => { drop(id); undo() } },
   })
 }
 
@@ -166,7 +208,7 @@ export function toastTuck(line: string, o: { pose: TuckState; chip?: { text: str
     id, title: WORD[tone], description: body, duration: ms, pose: o.pose,
     autopilot: { expand: 150, collapse: Math.max(1200, ms - 700) },
     styles: o.action?.undo ? { button: 'acture-undo-btn' } : undefined,
-    button: o.action ? { title: o.action.label, onClick: () => { sileo.dismiss(id); o.action?.run() } } : undefined,
+    button: o.action ? { title: o.action.label, onClick: () => { drop(id); o.action?.run() } } : undefined,
   })
 }
 
@@ -177,7 +219,7 @@ export function toastTip(tip: { title: string; body: string }, action?: { label:
   return show('info', {
     id, title: tip.title, description: tip.body, duration: ms, pose: 'explaining',
     autopilot: { expand: 500, collapse: ms - 1500 },
-    button: action ? { title: action.label, onClick: () => { sileo.dismiss(id); action.run() } } : undefined,
+    button: action ? { title: action.label, onClick: () => { drop(id); action.run() } } : undefined,
   })
 }
 
@@ -189,7 +231,7 @@ export function toastStanding(id: string, pose: TuckState, line: string) {
 
 /** A reminder: red, stays until you answer it. `actions` are small tap targets under the line. */
 export function toastReminder(id: string, title: string, body: string, actions: { label: string; primary?: boolean; run: () => void }[]) {
-  const away = () => sileo.dismiss(id)
+  const away = () => drop(id)
   const row = (
     // Taps here must not start the toast's own swipe-to-dismiss.
     <div className="acture-toast-actions" onPointerDown={(e) => e.stopPropagation()}>
@@ -207,4 +249,4 @@ export function toastReminder(id: string, title: string, body: string, actions: 
   return show('warning', { id, title, description: row, bare: true, duration: null, pose: 'nudge', autopilot: { expand: 150, collapse: 10 * 60_000 } })
 }
 
-export const toastDismiss = (id: string) => sileo.dismiss(id)
+export const toastDismiss = (id: string) => drop(id)
