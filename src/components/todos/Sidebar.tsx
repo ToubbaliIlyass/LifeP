@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronRight, Eye, EyeOff, Inbox as ProposalsIcon, Keyboard, Layers, Mic, Moon, Pencil, Plus, Search, SlidersHorizontal, Square, Sun, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronRight, Circle, Eye, EyeOff, Inbox as ProposalsIcon, Keyboard, Layers, Mic, Moon, Pencil, Plus, Search, SlidersHorizontal, Square, Sun, Trash2 } from 'lucide-react'
 import { useMode } from '@/lib/useMode'
 import { useDrawerSwipe } from '@/lib/useDrawerSwipe'
 import { addDays } from '@/lib/date'
@@ -159,7 +159,7 @@ export function Sidebar({
   /** Opens the assistant with these attached. */
   onAttach: (files: FileList) => void
 }) {
-  const { todos, lists, date, patch, toggle, dragId, dragIds, setDragIds, plusDragging, setPlusDragging, startDraft, createList, patchList, removeList } = useTodos()
+  const { todos, lists, date, patch, toggle, dragId, dragIds, setDragIds, plusDragging, setPlusDragging, startDraft, createList, patchList, removeList, convertList } = useTodos()
   const asideRef = useRef<HTMLElement>(null)
   const swipe = useDrawerSwipe(asideRef, open, onClose)
   const [over, setOver] = useState<string | null>(null)
@@ -610,6 +610,11 @@ export function Sidebar({
             <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); patchList(l.id, { hideFromToday: !l.hideFromToday }) }}>
               {l.hideFromToday ? <Eye className="h-[18px] w-[18px]" /> : <EyeOff className="h-[18px] w-[18px]" />}
               {l.hideFromToday ? 'Show on Today' : 'Hide from Today'}
+            </button>
+            {/* Project and area are one change apart: what happens to headings and an area's projects is in src/lib/list-convert.ts. */}
+            <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); const to = l.kind === 'area' ? 'project' : 'area'; convertList(l, to); if (view === target) onSelect(`${to}:${l.id}`) }}>
+              {l.kind === 'area' ? <Circle className="h-[18px] w-[18px]" /> : <Square className="h-[18px] w-[18px]" />}
+              {l.kind === 'area' ? 'Turn into a project' : 'Turn into an area'}
             </button>
             <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); patchList(l.id, { done: true }); if (view === target) onSelect('anytime') }}>
               <Check className="h-[18px] w-[18px]" />{l.kind === 'project' ? 'Complete project' : 'Complete area'}

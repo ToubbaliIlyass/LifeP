@@ -81,6 +81,7 @@ export const TIPS: Tip[] = [
   { id: 'focus-timer', title: 'Time yourself on a to-do', body: 'Tap Focus on a to-do and it becomes a timer where it sits. Tap it for a big screen. Clicked by mistake? The × cancels it.' },
   { id: 'quick-buttons', title: 'Buttons on every to-do', body: 'Hover a to-do for quick buttons: focus on it, or skip it once. On a phone, Focus is always there.' },
   { id: 'fold-areas', title: 'Fold an area away', body: 'The arrow beside an area in the sidebar hides its projects. It stays folded on this device until you open it again.', when: (c) => c.lists.some((a) => a.kind === 'area' && !a.done && c.lists.some((p) => p.areaId === a.id && !p.done)) },
+  { id: 'convert-list', title: 'A project can become an area', body: 'Right-click a project or area in the sidebar, or open its … menu, and turn it into the other. Its to-dos come along, and Undo puts it back.', when: (c) => c.lists.some((l) => !l.done) },
   { id: 'export', title: 'Your data is yours', body: 'Settings, Data: export everything as one file, or import it back.', action: { label: 'Open Settings', kind: 'go', to: 'settings' } },
 ]
 

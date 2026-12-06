@@ -9,7 +9,7 @@ import { ContextMenu, MENU_ITEM as CONTEXT_ITEM } from '@/components/todos/Sideb
 import { startListening } from '@/components/today/TodayAssistant'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  ArrowDown, ArrowUp, Archive, Bell, History, CalendarDays, CalendarPlus, Check, ChevronDown, Clock, Ellipsis, ChevronLeft, FileText, GripVertical, Eye, EyeOff, Flag, Heading, Inbox, Layers, ListChecks, Loader2, Mic, Moon, Plus,
+  ArrowDown, ArrowUp, Archive, Bell, History, CalendarDays, CalendarPlus, Check, ChevronDown, Circle, Clock, Ellipsis, ChevronLeft, FileText, GripVertical, Eye, EyeOff, Flag, Heading, Inbox, Layers, ListChecks, Loader2, Mic, Moon, Plus,
   Repeat, SkipForward, Sparkles, Square, Star, Tag, Trash2, X,
 } from 'lucide-react'
 import type { EventStatus } from '@/lib/event-status'
@@ -135,7 +135,7 @@ export function TodoView({
 }) {
   const {
     ready, down, todos, lists, events, date: today, patch, toggle, skip, resolveEvent, remove, startDraft, endDraft,
-    patchList, removeList, dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, takeOpenRequest, reload, archived,
+    patchList, removeList, convertList, dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, takeOpenRequest, reload, archived,
   } = useTodos()
   const focus = useFocus()
 
@@ -171,6 +171,10 @@ export function TodoView({
   const tagView = view.startsWith('tag:') ? view.slice(4) : null
   const list = listId !== null ? lists.find((l) => l.id === listId) ?? null : null
   const byId = (id: number | null | undefined) => todos.find((t) => t.id === id)
+  // A list turned from a project into an area (or back, by Undo) keeps its id: the address follows its kind, so the sidebar still marks it.
+  useEffect(() => {
+    if (list && !view.startsWith(`${list.kind}:`)) onNavigate(`${list.kind}:${list.id}`)
+  }, [list, view, onNavigate])
 
   const shown = (t: Todo) => !t.done || justDone.has(t.id)
   const live = (t: Todo) => shown(t) && !inDoneList(t, lists)
@@ -1334,6 +1338,12 @@ export function TodoView({
             {list.hideFromToday ? <Eye className="w-[18px] h-[18px]" /> : <EyeOff className="w-[18px] h-[18px]" />}
             {list.hideFromToday ? 'Show on Today' : 'Hide from Today'}
           </button>
+          {!list.done && (
+            <button className={MENU} onClick={() => { close(); const to = list.kind === 'area' ? 'project' : 'area'; convertList(list, to); onNavigate(`${to}:${list.id}`) }}>
+              {list.kind === 'area' ? <Circle className="w-[18px] h-[18px]" /> : <Square className="w-[18px] h-[18px]" />}
+              {list.kind === 'area' ? 'Turn into a project' : 'Turn into an area'}
+            </button>
+          )}
           <button className={MENU} onClick={() => set({ done: !list.done })}>
             <Check className="w-[18px] h-[18px]" />{list.done ? 'Reopen' : list.kind === 'project' ? 'Complete project' : 'Complete area'}
           </button>

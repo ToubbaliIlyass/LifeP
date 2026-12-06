@@ -49,6 +49,8 @@ interface TodosContextValue {
   patchList: (id: number, changes: Partial<TodoList>) => void
   createList: (kind: ListKind, areaId: number | null) => Promise<number | null>
   removeList: (list: TodoList) => void
+  /** Turns a project into an area or an area into a project (src/lib/list-convert.ts), with Undo. */
+  convertList: (list: TodoList, to: ListKind) => void
   /** The to-do being dragged, so a row or the sidebar can take it — the first, when several are. */
   dragId: () => number | null
   /** Everything being dragged: a multi-selection moves together. */
@@ -494,6 +496,49 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     destroy(list.id, `Deleted “${name}”. Its to-dos were kept.`, { title: list.kind === 'area' ? 'Area deleted' : 'Project deleted', detail: `“${name}”. Its to-dos were kept.` })
   }, [destroy])
 
+  const convertList = useCallback((list: TodoList, to: ListKind) => {
+    if (list.kind === to || !data) return
+    const name = list.title || (list.kind === 'area' ? 'Untitled area' : 'Untitled project')
+    // What it was, for the way back: its headings and area, the projects that move out, the to-dos' headings.
+    const before = {
+      headings: list.headings,
+      areaId: list.areaId,
+      freed: to === 'project' ? data.lists.filter((l) => l.kind === 'project' && l.areaId === list.id).map((l) => l.id) : [],
+      headed: to === 'area' ? data.todos.filter((t) => t.listId === list.id && t.headingId).map((t) => ({ id: t.id, headingId: t.headingId })) : [],
+    }
+    const show = (kind: ListKind, restore: boolean) => setData((d) => (d ? {
+      ...d,
+      lists: d.lists.map((l) => {
+        if (l.id === list.id) return { ...l, kind, areaId: restore ? before.areaId : null, headings: kind === 'area' ? [] : restore ? before.headings : l.headings }
+        if (before.freed.includes(l.id)) return { ...l, areaId: restore ? list.id : null }
+        return l
+      }),
+      todos: d.todos.map((t) => {
+        const h = before.headed.find((x) => x.id === t.id)
+        return h ? { ...t, headingId: restore ? h.headingId : null } : t
+      }),
+    } : d))
+    const send = (kind: ListKind) => fetch(`/api/todos/${list.id}/convert`, json('POST', { to: kind }))
+    show(to, false)
+    run(() => send(to), true)
+    const undo = async () => {
+      show(list.kind, true)
+      await run(async () => {
+        await send(list.kind)
+        const back: Record<string, unknown> = {}
+        if (list.kind === 'project' && before.headings.length) back.headings = before.headings
+        if (list.kind === 'project' && before.areaId) back.areaId = before.areaId
+        if (Object.keys(back).length) await fetch(`/api/todos/${list.id}`, json('PATCH', back))
+        for (const id of before.freed) await fetch(`/api/todos/${id}`, json('PATCH', { areaId: list.id }))
+        for (const h of before.headed) await fetch(`/api/todos/${h.id}`, json('PATCH', { headingId: h.headingId }))
+      }, true)
+    }
+    const moved = before.freed.length
+    const detail = `“${name}”.${moved ? ` Its ${moved === 1 ? 'project is' : `${moved} projects are`} on their own now.` : ''}`
+    toastUndo(to === 'area' ? 'Now an area' : 'Now a project', detail, () => { void undo() }, 'acture-list')
+    record(`Turned “${name}” into ${to === 'area' ? 'an area' : 'a project'}`, undo)
+  }, [data, run, record])
+
   /** Puts a reminder off: it comes back at the moment chosen, from now. */
   const snooze = useCallback((r: Reminder, minutes: number | null) => {
     const until = snoozeUntil(momentNow(), minutes)
@@ -520,10 +565,10 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     todos: draft ? [draft, ...(data?.todos ?? [])] : data?.todos ?? [],
     lists: data?.lists ?? [],
     events: data?.events ?? [],
-    patch, toggle, focusAction, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList,
+    patch, toggle, focusAction, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList, convertList,
     dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, requestOpen, takeOpenRequest, reload: load,
     saving, down, archived: data?.archived ?? 0,
-  }), [data, draft, saving, down, patch, toggle, focusAction, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList,
+  }), [data, draft, saving, down, patch, toggle, focusAction, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList, convertList,
     dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, requestOpen, takeOpenRequest, load])
 
   return (
