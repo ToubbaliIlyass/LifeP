@@ -21,8 +21,12 @@ import { devTestLogin } from '@/lib/auth/devTestUser'
  * sign-in screen that looks like the whole site is locked.
  */
 const PROTECTED = ['/app', '/api']
-/** Under /api, but guarded by their own secret rather than a session: the reminders job. */
-const OPEN_API = ['/api/reminders/dispatch']
+/**
+ * Under /api, but guarded by their own secret rather than a session: the
+ * reminders job, and the MCP server, which takes a personal access token
+ * (src/app/api/mcp/route.ts) and refuses everything without one.
+ */
+const OPEN_API = ['/api/reminders/dispatch', '/api/mcp']
 const isProtected = (pathname: string) =>
   !OPEN_API.includes(pathname) && PROTECTED.some((p) => pathname === p || pathname.startsWith(`${p}/`))
 

@@ -12,7 +12,8 @@ export async function GET() {
   // The Canvas access token is a live credential for the user's university
   // account. An export is a file that gets emailed, backed up and dropped
   // into other tools, which is the last place it belongs.
-  const nodes = (await getNodes(user.id)).filter((n) => n.type !== CANVAS_CREDENTIAL_TYPE)
+  // The tokens for AI clients stay home too: only their hashes are kept, and those are not data either.
+  const nodes = (await getNodes(user.id)).filter((n) => n.type !== CANVAS_CREDENTIAL_TYPE && n.type !== 'ApiToken')
   const edges = await getEdges(user.id)
   const nodeTypes = await getNodeTypes(user.id)
 
