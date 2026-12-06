@@ -60,7 +60,7 @@ export async function setTaskStatus(userId: number, taskId: number, status: stri
         completedAt: undefined,
         // Skips belong to the occurrence they were made on (src/lib/skip.ts).
         skipped: undefined,
-        // Focus time belongs to the time round it was spent on (src/lib/focus.ts).
+        // Old focus-timer data (the timer is gone) stays with the round it was recorded on.
         focus: undefined,
         // Each occurrence starts with its checklist unticked.
         ...(Array.isArray(props.checklist)

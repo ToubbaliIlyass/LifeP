@@ -12,7 +12,6 @@ import { clockZone, wallNow } from '@/lib/wallclock'
 import { dayFacts } from '@/lib/tuck/mood'
 import { relDate, skipPreview } from '@/lib/todo-views'
 import { safeGet, safeSet } from '@/lib/storage'
-import { cancelFocus, isRunning, pauseFocus, startFocus } from '@/lib/focus'
 import { parseEntry } from '@/lib/quick-entry'
 import { SAVE_FAILED, SAY, TICKED } from '@/lib/tuck/events'
 import { dueReminders, remindersIn, SNOOZES, snoozeUntil, type Reminder } from '@/lib/reminders'
@@ -35,8 +34,6 @@ interface TodosContextValue {
   /** Changes a to-do: on screen at once, written a moment later. */
   patch: (id: number, changes: Partial<Todo>) => void
   toggle: (todo: Todo) => void
-  /** Starts, pauses or cancels (throws away the stretch that is running) a to-do's focus timer. On screen at once; sent at once, and the server applies it to what it has stored. Cancelling can be undone. */
-  focusAction: (todo: Todo, action: 'start' | 'pause' | 'cancel') => void
   /** Skips this time round of a repeating to-do; the series carries on. Undoable. */
   skip: (todo: Todo) => void
   /** Settles one day of an event: attended, cancelled or not gone to. Leaves the day's list; undoable. */
@@ -254,35 +251,6 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     write(id, full)
   }, [write])
 
-  /** Focus changes go to the server one after another, in the order they were made: a cancel must not overtake the start before it. */
-  const focusQueue = useRef<Promise<unknown>>(Promise.resolve())
-  const sendFocus = useCallback((id: number, body: Record<string, unknown>, init: RequestInit = {}) => {
-    focusQueue.current = focusQueue.current.then(() => run(() => fetch(`/api/todos/${id}`, { ...json('PATCH', body), ...init }), true))
-  }, [run])
-
-  const focusAction = useCallback((todo: Todo, action: 'start' | 'pause' | 'cancel') => {
-    if (todo.id === DRAFT_ID) return
-    const at = new Date().toISOString()
-    const before = todo.sessions ?? []
-    setData((d) => (d ? {
-      ...d,
-      todos: d.todos.map((t) => {
-        const s = t.sessions ?? []
-        if (t.id === todo.id) return { ...t, sessions: action === 'start' ? startFocus(s, at) : action === 'cancel' ? cancelFocus(s) : pauseFocus(s, at) }
-        // One at a time: starting one pauses the rest, here as on the server.
-        return action === 'start' && isRunning(s) ? { ...t, sessions: pauseFocus(s, at) } : t
-      }),
-    } : d))
-    // Not held back with the typing: a start must not be lost if the page closes straight after.
-    sendFocus(todo.id, { focusAction: action }, { keepalive: true })
-    if (action === 'cancel') {
-      // A misclick is easy to make in either direction: the stretch comes back as it was.
-      toastUndo('Focus cancelled', todo.title.trim() || 'New to-do', () => {
-        setData((d) => (d ? { ...d, todos: d.todos.map((t) => (t.id === todo.id ? { ...t, sessions: before } : t)) } : d))
-        sendFocus(todo.id, { sessions: before })
-      }, 'acture-focus', 'info')
-    }
-  }, [sendFocus])
 
   const toggle = useCallback((todo: Todo) => {
     if (todo.id === DRAFT_ID) return
@@ -567,10 +535,10 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     todos: draft ? [draft, ...(data?.todos ?? [])] : data?.todos ?? [],
     lists: data?.lists ?? [],
     events: data?.events ?? [],
-    patch, toggle, focusAction, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList, convertList,
+    patch, toggle, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList, convertList,
     dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, requestOpen, takeOpenRequest, reload: load,
     saving, down, archived: data?.archived ?? 0,
-  }), [data, draft, saving, down, patch, toggle, focusAction, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList, convertList,
+  }), [data, draft, saving, down, patch, toggle, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList, convertList,
     dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, requestOpen, takeOpenRequest, load])
 
   return (

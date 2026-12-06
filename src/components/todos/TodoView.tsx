@@ -2,8 +2,6 @@
 
 import { LogbookArchive } from '@/components/todos/LogbookArchive'
 import { BTN_PRIMARY } from '@/components/ui/buttons'
-import { useFocus } from '@/components/focus/useFocus'
-import { isRunning } from '@/lib/focus'
 import { ListSkeleton } from '@/components/todos/ListSkeleton'
 import { ContextMenu, MENU_ITEM as CONTEXT_ITEM } from '@/components/todos/Sidebar'
 import { startListening } from '@/components/today/TodayAssistant'
@@ -141,7 +139,6 @@ export function TodoView({
     ready, down, todos, lists, events, date: today, patch, toggle, skip, resolveEvent, remove, startDraft, endDraft,
     patchList, removeList, convertList, dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, takeOpenRequest, reload, archived,
   } = useTodos()
-  const focus = useFocus()
 
   // A draft started from a list that cannot hold one (the Logbook, a search)
   // arrives here already begun: open it, as it was about to be.
@@ -537,9 +534,6 @@ export function TodoView({
     const movable = !fixed && !(daySection && t.time)
     const pool = daySection ? siblings.filter((x) => !x.time && !x.prayerKey) : siblings.filter((x) => !x.prayerKey)
     const due = t.deadline && !t.done ? deadlineLabel(t.deadline, today) : null
-    const live = t.type === 'Task' && !t.done && !fixed && ctx !== 'logbook'
-    const canFocus = live
-    const timing = live && isRunning(t.sessions ?? [])
     return (
       <li
         key={t.id}
@@ -594,29 +588,15 @@ export function TodoView({
           </div>
           {place(t, ctx)}
         </div>
-        {/* Quick buttons, so the common things need no opening of the to-do. With a mouse they float in on hover (or while it is being timed);
-            on a phone, which has no hover, the focus one is always there. */}
-        {(canFocus || canSkip(t)) && (
+        {/* Skip it once, without opening it: with a mouse it floats in on hover; a phone, with no hover, always shows it. */}
+        {canSkip(t) && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`flex shrink-0 items-center self-center max-md:-my-2.5 -mr-1 md:h-[22px] md:transition-opacity md:duration-150 [@media(hover:none)]:opacity-100 ${timing ? '' : 'md:opacity-0 md:group-hover/row:opacity-100 md:focus-within:opacity-100'}`}
+            className="flex shrink-0 items-center self-center max-md:-my-2.5 -mr-1 md:h-[22px] md:transition-opacity md:duration-150 [@media(hover:none)]:opacity-100 md:opacity-0 md:group-hover/row:opacity-100 md:focus-within:opacity-100"
           >
-            {canSkip(t) && (
-              <button type="button" title={skipLabel(t, today)} aria-label={`${skipLabel(t, today)}: ${t.title.trim() || 'to-do'}`} onClick={() => skip(t)} className={`${ICON_BTN} md:!h-[22px] hover:!bg-transparent`}>
-                <SkipForward className="w-[15px] h-[15px]" />
-              </button>
-            )}
-            {canFocus && (
-              <button
-                type="button"
-                title={timing ? 'Pause focus' : t.sessions?.length ? 'Resume focus' : 'Focus on this'}
-                aria-label={`${timing ? 'Pause focus' : 'Focus on'}: ${t.title.trim() || 'to-do'}`}
-                onClick={() => { if (timing) focus.pause(t); else focus.start(t) }}
-                className={`h-[22px] max-md:h-11 shrink-0 px-2 transition-opacity active:opacity-40 text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] font-medium outline-none ${timing ? 'text-primary-ink' : 'text-muted-foreground hover:text-primary-ink'}`}
-              >
-                {timing ? 'Pause' : 'Focus'}
-              </button>
-            )}
+            <button type="button" title={skipLabel(t, today)} aria-label={`${skipLabel(t, today)}: ${t.title.trim() || 'to-do'}`} onClick={() => skip(t)} className={`${ICON_BTN} md:!h-[22px] hover:!bg-transparent`}>
+              <SkipForward className="w-[15px] h-[15px]" />
+            </button>
           </div>
         )}
       </li>
