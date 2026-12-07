@@ -62,6 +62,8 @@ interface Props {
   onOpen: (t: Todo) => void
   onOpenEvent: (e: DayEvent, rect: DOMRect) => void
   onAttended: (e: DayEvent) => void
+  /** A cancelled event put back on the day. */
+  onRestore: (e: DayEvent) => void
   onToggle: (t: Todo) => void
   onPlace: (t: Todo, time: string | null) => void
   /** A block stretched from its top or bottom edge: its new start and length. */
@@ -112,7 +114,7 @@ function paneOf(el: HTMLElement | null): HTMLElement | null {
 /** The least room left of the column for the tray to move out beside the hours, and its widest. */
 const SIDE_MIN = 250, SIDE_MAX = 300, SIDE_GAP = 32
 
-export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, onOpen, onOpenEvent, onAttended, onToggle, onPlace, onResize }: Props) {
+export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, onOpen, onOpenEvent, onAttended, onRestore, onToggle, onPlace, onResize }: Props) {
   const grid = useRef<HTMLDivElement>(null)
   const tray = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -188,7 +190,8 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
     blocks.push({ kind: 'todo', key: `t${t.id}`, todo: t, start: held?.start ?? start, end: held?.end ?? end })
   }
   for (const e of events) {
-    if (!e.time) continue
+    // A cancelled one leaves the hours: its time is free again, and the planner already treats it so.
+    if (!e.time || e.status === 'cancelled') continue
     const start = toMinutes(e.time)
     blocks.push({ kind: 'event', key: `e${e.id}:${e.date}`, event: e, start, end: Math.min(24 * 60, start + e.minutes) })
   }
@@ -196,6 +199,7 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
   const { from, to } = hoursFor(blocks)
   const untimed = todos.filter((t) => !t.time)
   const allDay = events.filter((e) => !e.time && !e.status)
+  const cancelled = events.filter((e) => e.status === 'cancelled')
   const y = (minutes: number) => ((minutes - from * 60) / 60) * HOUR_PX
   const open = openId !== null ? todos.find((t) => t.id === openId) : undefined
 
@@ -425,6 +429,27 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
         </button>
       )}
 
+      {/* What was called off today, in one quiet line, each a tap from being put back. */}
+      {cancelled.length > 0 && (
+        <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[length:calc(12.5px*var(--ts))] max-md:text-[length:calc(13.5px*var(--ts))] text-muted-foreground">
+          <span>Cancelled:</span>
+          {cancelled.map((e, i) => (
+            <span key={`${e.id}:${e.date}`} className="inline-flex items-center gap-1">
+              <span>{e.title}</span>
+              <button
+                type="button"
+                onClick={() => onRestore(e)}
+                aria-label={`Put “${e.title}” back on today`}
+                className="min-h-8 max-md:min-h-11 rounded-md px-1 text-primary hover:bg-foreground/[0.06]"
+              >
+                Put back
+              </button>
+              {i < cancelled.length - 1 && <span aria-hidden>·</span>}
+            </span>
+          ))}
+        </p>
+      )}
+
       {/* The hours: their own scroll, about a screen tall. */}
       <div ref={hours} className="relative mt-2 -mx-2 px-2 overflow-y-auto overscroll-contain border-t border-border/50 max-h-[max(320px,calc(100dvh-230px))] max-md:max-h-[max(320px,calc(100dvh-250px))]">
       <div className="relative mt-3 pl-12 max-md:pl-11" style={{ height: (to - from) * HOUR_PX + 12 }}>
@@ -475,7 +500,7 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
                   className={`group/ev absolute overflow-hidden rounded-md border-l-[3px] border-sky-500 bg-sky-500/[0.13] px-2 py-[3px] text-left cursor-pointer hover:bg-sky-500/[0.2] ${e.status ? 'opacity-50' : ''}`}
                   style={place}
                 >
-                  <div className={`flex items-start gap-1.5 text-[length:calc(12.5px*var(--ts))] max-md:text-[length:calc(13.5px*var(--ts))] leading-[18px] ${e.status === 'cancelled' ? 'line-through' : ''}`}>
+                  <div className={`flex items-start gap-1.5 text-[length:calc(12.5px*var(--ts))] max-md:text-[length:calc(13.5px*var(--ts))] leading-[18px]`}>
                     <span className="min-w-0 flex-1 truncate font-medium text-sky-900 dark:text-sky-200">{e.title}</span>
                     {e.status && <span className="shrink-0 text-muted-foreground">{STATUS[e.status]}</span>}
                     {/* Once it is over, one tap says you went: the rest is in the editor and the evening check-in. */}
