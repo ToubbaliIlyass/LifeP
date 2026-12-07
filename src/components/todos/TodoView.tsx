@@ -132,8 +132,8 @@ export function TodoView({
   onQuickFind: (initial: string) => void
   /** The assistant's bar, pinned under the list in the list's own column. */
   dock?: React.ReactNode
-  /** Shown above whichever list is open — the evening check-in. */
-  banner?: React.ReactNode
+  /** Shown above whichever list is open — the evening check-in. Told whether Today is the timetable, which shows now itself. */
+  banner?: (timetable: boolean) => React.ReactNode
 }) {
   const {
     ready, down, todos, lists, events, date: today, patch, toggle, skip, resolveEvent, remove, startDraft, endDraft,
@@ -803,7 +803,7 @@ export function TodoView({
         {sub ? <div className="mb-2 text-[length:calc(14px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] text-foreground/75">{sub}</div> : null}
       </div>
       <div className="h-2" />
-      {banner && <div data-enter-lead>{banner}</div>}
+      {banner && <div data-enter-lead>{banner(view === 'today' && dayMode === 'timetable')}</div>}
     </>
   )
   const standardHead = (id: StandardView, actions?: React.ReactNode, sub?: React.ReactNode) => {

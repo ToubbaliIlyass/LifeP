@@ -18,9 +18,10 @@ import { wallNow } from '@/lib/wallclock'
 /**
  * The top of Today is one slot: a message from Tuck (src/lib/today-card.ts
  * picks which) when there is one, otherwise the Now card. Never a stack, so
- * the list is in view on the first phone screen.
+ * the list is in view on the first phone screen. On the timetable there is
+ * no Now card: the hours already show what is on now and what is next.
  */
-export function TodayCards({ date }: { date: string }) {
+export function TodayCards({ date, timetable = false }: { date: string; timetable?: boolean }) {
   const { ready, todos, lists, events } = useTodos()
   const [now, setNow] = useState(() => wallNow())
   // Put-away is remembered on this device, so it is read after mount, once
@@ -69,7 +70,7 @@ export function TodayCards({ date }: { date: string }) {
       {card?.kind === 'help' && (
         <HelpCard mood={card.mood} level={dayFacts({ now, todos, lists, events }).level} onAway={() => putAway(awayKey.help(date, card.mood.key))} />
       )}
-      {!card && <WhatsNext date={date} />}
+      {!card && !timetable && <WhatsNext date={date} />}
     </>
   )
 }
