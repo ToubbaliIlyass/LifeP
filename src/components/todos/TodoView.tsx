@@ -931,6 +931,7 @@ export function TodoView({
               onOpenEvent={(e, rect) => setPop({ kind: 'event', rect, event: e })}
               onAttended={(e) => resolveEvent(e, 'attended')}
               onRestore={(e) => resolveEvent(e, null)}
+              onAdd={(time) => insertAt({ time })}
               onToggle={complete}
               onPlace={(t, time) => patch(t.id, { time })}
               onResize={(t, time, minutes) => patch(t.id, { time, minutes })}
