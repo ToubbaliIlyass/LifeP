@@ -117,6 +117,8 @@ function paneOf(el: HTMLElement | null): HTMLElement | null {
 const SIDE_MIN = 250, SIDE_MAX = 300, SIDE_GAP = 32
 /** A timetable at least this wide (the panel stretched) keeps the tray beside the hours, inside it. */
 const INSIDE_MIN = 860
+/** The least the hours shrink to: below this the panel scrolls instead. */
+const FIT_MIN = 240
 
 export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, onOpen, onOpenEvent, onAttended, onRestore, onAdd, onToggle, onPlace, onResize }: Props) {
   const grid = useRef<HTMLDivElement>(null)
@@ -145,6 +147,9 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
   const openAtPress = useRef(false)
   const justDragged = useRef(false)
 
+  const hours = useRef<HTMLDivElement>(null)
+  /** How tall the hours may be to fill the panel without it scrolling; until measured, the class's guess. */
+  const [fit, setFit] = useState<number | null>(null)
   useEffect(() => {
     const el = root.current, pane = paneOf(el)
     if (!el || !pane) return
@@ -154,11 +159,26 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
       const out = room >= SIDE_MIN
       setSide(out ? Math.min(SIDE_MAX, Math.floor(room - 16)) : null)
       setInside(!out && box.width >= INSIDE_MIN)
+      // The hours take what the panel has left, so the panel itself does not scroll: only they do.
+      // The page around them stretches to the panel's height, so what it needs is measured: the
+      // bottom of whatever sits lowest in it, plus its padding, plus what follows it in the panel
+      // (on a phone, Tuck's bar along the bottom).
+      const h = hours.current, wrap = el.parentElement
+      if (h && wrap) {
+        const lowest = Math.max(...Array.from(wrap.children, (c) => c.getBoundingClientRect().bottom + parseFloat(getComputedStyle(c).marginBottom)))
+        const after = Array.from(pane.children)
+          .filter((c) => c !== wrap && !['absolute', 'fixed'].includes(getComputedStyle(c).position))
+          .reduce((sum, c) => sum + c.getBoundingClientRect().height, 0)
+        const needs = lowest + parseFloat(getComputedStyle(wrap).paddingBottom) + after
+        setFit(Math.max(FIT_MIN, Math.floor(h.clientHeight + pane.getBoundingClientRect().bottom - needs)))
+      }
     }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(pane)
     ro.observe(el)
+    // Something else on the page growing (a card from Tuck above) takes from the hours too.
+    for (const c of [...(el.parentElement?.children ?? []), ...pane.children]) ro.observe(c)
     return () => ro.disconnect()
   }, [])
 
@@ -174,7 +194,6 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
 
   // The hours scroll on their own, under the tray, so what has no time yet stays in reach of any hour.
   // Opening on the timetable shows where the day is: now, a third of the way down.
-  const hours = useRef<HTMLDivElement>(null)
   const scrolled = useRef(false)
   useEffect(() => {
     if (scrolled.current || now === null || !hours.current || !nowLine.current) return
@@ -476,7 +495,7 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
       )}
 
       {/* The hours: their own scroll, about a screen tall. */}
-      <div ref={hours} className="relative mt-2 -mx-2 px-2 overflow-y-auto overscroll-contain border-t border-border/50 max-h-[max(320px,calc(100dvh-230px))] max-md:max-h-[max(320px,calc(100dvh-250px))]">
+      <div ref={hours} className="relative mt-2 -mx-2 px-2 overflow-y-auto overscroll-contain border-t border-border/50 max-h-[max(320px,calc(100dvh-230px))] max-md:max-h-[max(320px,calc(100dvh-250px))]" style={fit === null ? undefined : { maxHeight: fit }}>
       <div className="relative mt-3 pl-12 max-md:pl-11" style={{ height: (to - from) * HOUR_PX + 12 }}>
         {Array.from({ length: to - from + 1 }, (_, i) => (
           <div key={i} aria-hidden className="pointer-events-none absolute left-0 right-0 flex h-0 items-center" style={{ top: i * HOUR_PX }}>
