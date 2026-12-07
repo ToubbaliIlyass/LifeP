@@ -100,9 +100,28 @@ function scrollerOf(el: HTMLElement | null): HTMLElement | null {
   return null
 }
 
+/** The pane the page scrolls in (scrolling now or not): the room around the column is measured against it. */
+function paneOf(el: HTMLElement | null): HTMLElement | null {
+  for (let n = el?.parentElement; n; n = n.parentElement) {
+    const o = getComputedStyle(n).overflowY
+    if (o === 'auto' || o === 'scroll') return n
+  }
+  return null
+}
+
+/** The least room left of the column for the tray to move out beside the hours, and its widest. */
+const SIDE_MIN = 250, SIDE_MAX = 300, SIDE_GAP = 32
+
 export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, onOpen, onOpenEvent, onAttended, onToggle, onPlace, onResize }: Props) {
   const grid = useRef<HTMLDivElement>(null)
   const tray = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null)
+  /**
+   * With the panel compact on a wide screen, the empty space left of the
+   * column takes the tray, so the hours start at the top and the to-dos
+   * without a time stay beside them: its width, or null where it stays above.
+   */
+  const [side, setSide] = useState<number | null>(null)
   const nowLine = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState<number | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
@@ -112,6 +131,20 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
   const [stretch, setStretch] = useState<{ id: number; start: number; end: number } | null>(null)
   const pointer = useRef<string>('mouse')
   const justDragged = useRef(false)
+
+  useEffect(() => {
+    const el = root.current, pane = paneOf(el)
+    if (!el || !pane) return
+    const measure = () => {
+      const room = el.getBoundingClientRect().left - pane.getBoundingClientRect().left - SIDE_GAP
+      setSide(room >= SIDE_MIN ? Math.min(SIDE_MAX, Math.floor(room - 16)) : null)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(pane)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
 
   // The clock, in the zone the app runs in; only once loaded, so the server's clock is never drawn.
   useEffect(() => {
@@ -301,12 +334,13 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
   const clock = now === null ? '' : toClock(Math.floor(now))
 
   return (
-    <div className="relative mt-1">
-      {/* What has no time yet. Dragging a block here takes its time away. */}
+    <div ref={root} className="relative mt-1">
+      {/* What has no time yet. Dragging a block here takes its time away. Beside the hours when there is room. */}
       <div
         ref={tray}
         aria-label="No time yet"
-        className={`-mx-2 rounded-[10px] px-2 py-2 transition-colors ${drag?.tray ? 'bg-primary/[0.08] ring-1 ring-primary/40' : ''}`}
+        style={side ? { width: side, marginRight: SIDE_GAP } : undefined}
+        className={`rounded-[10px] px-2 py-2 transition-colors ${side ? 'absolute right-full top-0 max-h-[calc(100dvh-140px)] overflow-y-auto overscroll-contain' : '-mx-2'} ${drag?.tray ? 'bg-primary/[0.08] ring-1 ring-primary/40' : ''}`}
       >
         <div className="flex items-baseline justify-between mb-1.5">
           <h2 className="text-[length:calc(12px*var(--ts))] max-md:text-[length:calc(13px*var(--ts))] font-semibold uppercase tracking-[0.06em] text-muted-foreground">No time yet</h2>
@@ -314,13 +348,13 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
             <span className="text-[length:calc(12px*var(--ts))] text-muted-foreground/80 max-md:hidden">Drag one onto an hour</span>
           )}
         </div>
-        {open && !open.time && <ul className="mb-2">{renderOpen(open)}</ul>}
+        {!side && open && !open.time && <ul className="mb-2">{renderOpen(open)}</ul>}
         {untimed.length === 0 && allDay.length === 0 ? (
           <p className="text-[length:calc(13px*var(--ts))] text-muted-foreground/80">
             {todos.length || events.length ? 'Everything today has a time.' : 'Nothing on today yet. Add a to-do with +, then drag it onto an hour.'}
           </p>
         ) : (
-          <div className="flex flex-wrap gap-1.5">
+          <div className={side ? 'flex flex-col items-stretch gap-1.5' : 'flex flex-wrap gap-1.5'}>
             {allDay.map((e) => (
               <button
                 key={`${e.id}:${e.date}`}
@@ -352,7 +386,7 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
                 >
                   <TodoCheck small done={t.done} onClick={() => onToggle(t)} label={t.done ? `Mark “${t.title}” as not done` : `Complete “${t.title}”`} />
                   {t.evening && <Moon className={`w-3.5 h-3.5 shrink-0 ${picked ? '' : 'text-indigo-500 dark:text-indigo-400'}`} />}
-                  <span className="truncate max-w-[18rem] max-md:max-w-[15rem]">{t.title || 'New to-do'}</span>
+                  <span className={`truncate ${side ? 'min-w-0 flex-1' : 'max-w-[18rem] max-md:max-w-[15rem]'}`}>{t.title || 'New to-do'}</span>
                   {t.minutes && <span className={`shrink-0 tabular-nums text-[length:calc(12px*var(--ts))] ${picked ? 'opacity-80' : 'text-muted-foreground'}`}>{t.minutes < 60 ? `${t.minutes}m` : `${+(t.minutes / 60).toFixed(1)}h`}</span>}
                 </div>
               )
@@ -360,6 +394,9 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
           </div>
         )}
       </div>
+
+      {/* Beside the hours, the tray is too narrow to open a to-do in: it opens here, over them. */}
+      {side && open && !open.time && <ul className="mb-2">{renderOpen(open)}</ul>}
 
       {/* On a phone, the to-do waiting to be placed, and the way out. */}
       {placing && (
