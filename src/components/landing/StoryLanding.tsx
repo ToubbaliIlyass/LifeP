@@ -390,7 +390,7 @@ export function StoryLanding() {
               <div style={{ borderRadius: 14, background: '#fff', padding: 6, boxShadow: '0 1px 2px rgba(0,0,0,.06), 0 24px 60px rgba(0,0,0,.2)', outline: '1px solid #dcdad5' }}>
                 <div style={{ borderRadius: 10, background: '#fefffe', padding: '14px 14px 12px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}>Gym <Icon n="repeat" size={13} color="rgba(107,106,102,.75)" /><span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 11.5, fontWeight: 500, color: '#d97706' }}><Icon n="flame" size={13} color="#d97706" />12</span></span>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 600 }}>Gym <Icon n="repeat" size={13} color="rgba(107,106,102,.75)" /></span>
                     <span style={{ fontSize: 12, color: '#6b6a66' }}>last two weeks</span>
                   </div>
                   <div style={{ marginTop: 8 }}><LearnChart dotsP={F.learn.dotsP} curveP={F.learn.curveP} /></div>
