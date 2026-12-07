@@ -479,8 +479,8 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
       <div ref={hours} className="relative mt-2 -mx-2 px-2 overflow-y-auto overscroll-contain border-t border-border/50 max-h-[max(320px,calc(100dvh-230px))] max-md:max-h-[max(320px,calc(100dvh-250px))]">
       <div className="relative mt-3 pl-12 max-md:pl-11" style={{ height: (to - from) * HOUR_PX + 12 }}>
         {Array.from({ length: to - from + 1 }, (_, i) => (
-          <div key={i} aria-hidden className="pointer-events-none absolute left-0 right-0 flex items-center" style={{ top: i * HOUR_PX }}>
-            <span className="w-12 max-md:w-11 -translate-y-1/2 pr-2.5 text-right tabular-nums text-[length:calc(11.5px*var(--ts))] max-md:text-[length:calc(12px*var(--ts))] text-muted-foreground/80">
+          <div key={i} aria-hidden className="pointer-events-none absolute left-0 right-0 flex h-0 items-center" style={{ top: i * HOUR_PX }}>
+            <span className="w-12 max-md:w-11 pr-2.5 text-right tabular-nums text-[length:calc(11.5px*var(--ts))] max-md:text-[length:calc(12px*var(--ts))] text-muted-foreground/80">
               {now !== null && Math.abs(now - (from + i) * 60) < 14 ? '' : `${String((from + i) % 24).padStart(2, '0')}:00`}
             </span>
             <span className="flex-1 border-t border-border/60" />
