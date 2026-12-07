@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanWeek, cleanWhen, cleanWho } from './onboarding-speech'
+import { cleanWeek, cleanWhen } from './onboarding-speech'
 
 test('week: drops items that cannot be placed and repairs lengths', () => {
   const out = cleanWeek([
@@ -10,10 +10,6 @@ test('week: drops items that cannot be placed and repairs lengths', () => {
     { name: 'Lecture', days: [1, 3], time: '10:00', minutes: 90 },
   ])
   assert.deepEqual(out, [{ name: 'Lecture', days: [1, 3], time: '10:00', minutes: 60 }])
-})
-
-test('who: trims lead-ins and repeats', () => {
-  assert.deepEqual(cleanWho([{ name: 'I’m becoming a runner.' }, { name: 'A Runner' }, { name: '' }]), [{ name: 'a runner' }])
 })
 
 test('when: a preference needs an activity and a real window', () => {

@@ -15,7 +15,6 @@ import { TodoView } from '@/components/todos/TodoView'
 import { QuickFind } from '@/components/todos/QuickFind'
 import { TodayCards } from '@/components/todos/TodayCards'
 import { TuckStatus } from '@/components/tuck/TuckStatus'
-import { IdentityPage } from '@/components/world/IdentityPage'
 import { toastError, toastNote } from '@/lib/toast'
 import { UndoOfferToast } from '@/components/undo/UndoOfferToast'
 import { todayStr } from '@/lib/date'
@@ -119,7 +118,8 @@ export default function Home() {
   useEffect(() => {
     const fromHash = () => {
       const h = decodeURIComponent(window.location.hash.slice(1))
-      if (h) { setView(h); setMobileNavOpen(false) }
+      // #world was the identity page, which is gone: an old link opens Today.
+      if (h) { setView(h === 'world' ? 'today' : h); setMobileNavOpen(false) }
     }
     fromHash()
     window.addEventListener('popstate', fromHash)
@@ -277,9 +277,6 @@ export default function Home() {
         )}
         {view === 'proposals' ? (
           <ProposalQueue onCountChange={setPendingCount} onOpenMenu={() => setMobileNavOpen(true)} />
-        ) : view === 'world' ? (
-          // Identity: who the to-dos are making you, as evidence — and, if wanted, as a world.
-          <IdentityPage onOpenMenu={() => setMobileNavOpen(true)} dock={<TodayAssistant dock onNavigate={select} />} />
         ) : view === 'settings' ? (
           // Drawn as one more list, with its own title in the list's column.
           <SettingsPanel

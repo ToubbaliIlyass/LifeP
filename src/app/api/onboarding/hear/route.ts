@@ -5,11 +5,10 @@ import { readSettings } from '@/lib/settings'
 import { clockIn, zoneFor } from '@/lib/clock'
 import { recordUsage } from '@/lib/ai/usage'
 import { logger } from '@/lib/log'
-import { cleanWeek, cleanWhen, cleanWho, STEPS, WeekSchema, WhenSchema, WhoSchema, type Step } from '@/lib/onboarding-speech'
+import { cleanWeek, cleanWhen, STEPS, WeekSchema, WhenSchema, type Step } from '@/lib/onboarding-speech'
 
 const BRIEF: Record<Step, string> = {
   week: 'They are saying what is fixed in their week: classes, shifts, training, anything at the same time every week. List each as a name, the days, a start time and how long.',
-  who: 'They are saying who they want to become, or what they are working toward. List each as a short noun phrase that finishes "I’m becoming …": "a runner", "someone who writes", "calm". A goal such as "run a marathon" becomes the person it makes: "a runner".',
   when: 'They are saying when they like to do things, so a planner can place them. "prefer" = they like to do an activity at that time ("I work out in the morning"). "busy" = nothing should be planned then ("I never work after 10pm"; a day or time kept for family, rest, church or "off" — "Sundays are family time" is busy, days [0], 00:00–23:59). "free" = a good time for anything. Morning is 06:00–12:00, afternoon 12:00–17:00, evening 17:00–22:00 unless they name hours.',
 }
 
@@ -54,9 +53,6 @@ export async function POST(request: Request) {
     if (step === 'week') {
       result = await generateText({ ...common, output: Output.object({ schema: WeekSchema }) })
       items = cleanWeek(result.output.items.map((i) => ({ name: i.name, days: i.days, time: i.time, minutes: i.minutes ?? undefined })))
-    } else if (step === 'who') {
-      result = await generateText({ ...common, output: Output.object({ schema: WhoSchema }) })
-      items = cleanWho(result.output.items)
     } else {
       result = await generateText({ ...common, output: Output.object({ schema: WhenSchema }) })
       items = cleanWhen(result.output.items.map((i) => ({ ...i, activity: i.activity ?? '' })))

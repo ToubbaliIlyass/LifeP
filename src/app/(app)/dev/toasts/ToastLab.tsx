@@ -12,7 +12,7 @@ const DEMOS: Demo[] = [
   { name: 'Marked attended (green, Undo)', run: () => toastUndo('Marked as attended', '“Team stand-up”', () => {}) },
   { name: 'Skipped (blue, Undo)', run: () => toastUndo('Skipped', '“Water the plants”. Next: Friday.', () => {}, 'acture-undo', 'info', 'looking') },
   { name: 'Long text (Undo)', run: () => toastUndo('Added', 'Book the dentist for a check-up, then ring the landlord about the boiler and the broken window latch', () => {}) },
-  { name: 'Tick thanks (green)', run: () => toastTuck('One down. That was the hard one.', { pose: 'task-done', chip: { text: '+1 a runner', color: '#f5a623' } }) },
+  { name: 'Tick thanks (green)', run: () => toastTuck('One down. That was the hard one.', { pose: 'task-done' }) },
   { name: 'All done (green)', run: () => toastTuck('All clear. The garden is tidy.', { pose: 'all-done' }) },
   { name: 'Something new (violet, action)', run: () => toastTuck('Ooh, something new showed up.', { pose: 'curious', action: { label: 'Take a look', run: () => {} } }) },
   { name: 'Tip (blue, action)', run: () => toastTip({ title: 'Say it, don’t type it', body: 'Press Tell Tuck and say what’s on your plate. It becomes to-dos on the right days.' }, { label: 'Try it', run: () => {} }) },

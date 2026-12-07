@@ -11,7 +11,7 @@ interface ImportPayload {
   nodeTypes: NodeType[]
 }
 
-/** Properties that hold another node's id (src/lib/availability.ts, src/lib/tasks.ts, src/lib/identity.ts). */
+/** Properties that hold another node's id (src/lib/availability.ts, src/lib/tasks.ts). */
 const ID_KEYS = ['seriesId', 'itemId', 'sourceId', 'withIds', 'listIds', 'itemIds']
 
 export async function POST(request: Request) {
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
       }
     }
 
-    // Ids kept inside node data (a repeating to-do's series, what a learning record or identity is about)
+    // Ids kept inside node data (a repeating to-do's series, what a learning record is about)
     // still name the old nodes: point them at the new ones, or the history and links fall apart.
     for (const node of payload.nodes) {
       const props = { ...(node.properties as Record<string, unknown>) }

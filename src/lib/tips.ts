@@ -53,7 +53,7 @@ export const TIPS: Tip[] = [
   { id: 'say-teach', title: 'Teach Tuck how you work', body: 'Say “I don’t work on Fridays” or “I like to run in the morning.” Tuck plans around it from then on.', action: { label: 'Tell Tuck', kind: 'listen' } },
   { id: 'say-skip', title: 'Skip just one', body: 'Say “Skip my run today.” Only today’s repeat is skipped and it comes back on its next day.', when: (c) => real(c).some((t) => t.repeats) },
   { id: 'say-went', title: 'Tell Tuck how it went', body: 'Say “I went to the dentist” or “the meeting was cancelled.” That day’s event is settled and stops reminding you.', when: (c) => c.events > 0 },
-  { id: 'say-becoming', title: 'Say who you’re becoming', body: 'Say “I want to be a runner, keep track.” Tuck keeps track of who you’re becoming, and the to-dos you finish show it.' },
+  { id: 'say-goal', title: 'Tell Tuck what you’re working toward', body: 'Say “I’m training for a 10k in March” or “I want to write more.” Tuck remembers it, and plans and suggests with it in mind.' },
   { id: 'say-forget', title: 'Tuck can forget, too', body: 'Say “Forget that I don’t work Fridays.” Tuck drops what’s no longer true.' },
   { id: 'attach', title: 'Show Tuck a screenshot', body: 'The paperclip next to Tell Tuck takes a photo, a screenshot or a PDF. Tuck reads it and adds what’s in it.' },
   { id: 'key-n', title: 'N starts a to-do', body: 'On a computer, press N for a new to-do and Shift+N for a new event. No mouse needed.', on: 'desktop' },

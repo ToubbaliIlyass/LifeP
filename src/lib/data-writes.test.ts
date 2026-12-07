@@ -89,3 +89,21 @@ test('an import that fails halfway leaves nothing behind', async () => {
   await post({ version: 1, nodeTypes: [], nodes: [{ id: 1, type: 'Task', properties: { name: 'Half' } }, { id: 2, type: null, properties: {} }], edges: [] }).catch(() => null)
   assert.equal((await q.getNodes(userId)).length, before)
 })
+
+test('the identities migration keeps who someone is becoming as a goal memory', async () => {
+  const { createClient } = await import('@libsql/client')
+  const { readFileSync } = await import('node:fs')
+  const db = createClient({ url: process.env.TURSO_DATABASE_URL! })
+  const runnerNode = await q.createNode(userId, 'Identity', { name: 'a runner', hue: 2 })
+  await q.createNode(userId, 'Identity', { name: '  ' })
+  const area = await q.createNode(userId, 'Goal', { name: 'Health' })
+  await q.createEdge(userId, runnerNode.id, area.id, 'counts')
+  // Already applied to this database when it was set up, so run its statements again by hand.
+  const sql = readFileSync(join(process.cwd(), 'drizzle/0005_identities_to_memories.sql'), 'utf8')
+  for (const st of sql.split('--> statement-breakpoint')) await db.execute(st)
+  const all = await q.getNodes(userId)
+  assert.equal(all.filter((n) => n.type === 'Identity').length, 0)
+  const goals = all.filter((n) => n.type === 'Memory').map((n) => n.properties)
+  assert.deepEqual(goals, [{ text: 'Wants to become a runner', category: 'goal', source: 'chat' }])
+  assert.equal((await q.getEdges(userId)).filter((e) => e.sourceId === runnerNode.id).length, 0)
+})

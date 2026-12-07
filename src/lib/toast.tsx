@@ -196,16 +196,13 @@ export function toneForPose(pose: TuckState): Tone {
 }
 
 /** One of Tuck's words, with its pose, in the tone the pose means. */
-export function toastTuck(line: string, o: { pose: TuckState; chip?: { text: string; color: string }; action?: { label: string; run: () => void; undo?: boolean }; id?: string; ms?: number }) {
+export function toastTuck(line: string, o: { pose: TuckState; action?: { label: string; run: () => void; undo?: boolean }; id?: string; ms?: number }) {
   const id = o.id ?? 'acture-tuck'
   const tone = toneForPose(o.pose)
   // Long enough to reach an Undo when there is one.
   const ms = o.ms ?? (o.action?.undo ? 8000 : 4200)
-  const body = o.chip
-    ? <>{line}<span className="acture-chip"><i style={{ background: o.chip.color }} />{o.chip.text}</span></>
-    : line
   return show(tone, {
-    id, title: WORD[tone], description: body, duration: ms, pose: o.pose,
+    id, title: WORD[tone], description: line, duration: ms, pose: o.pose,
     autopilot: { expand: 150, collapse: Math.max(1200, ms - 700) },
     styles: o.action?.undo ? { button: 'acture-undo-btn' } : undefined,
     button: o.action ? { title: o.action.label, onClick: () => { drop(id); o.action?.run() } } : undefined,

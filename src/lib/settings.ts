@@ -129,11 +129,6 @@ export interface Settings {
    * one person could use day to day. Off shows everything, as before.
    */
   simple: boolean
-  /**
-   * Identity: who the to-dos are making you (see src/lib/identity.ts). Off by default: it is there for the people it
-   * helps, and a to-do list should never feel like a game nobody asked for.
-   */
-  world: { enabled: boolean }
   /** Who Tuck is talking to: what to call them, a line about them, and how Tuck should sound. */
   profile: { name: string; about: string; tone: 'gentle' | 'direct' | 'playful' }
 }
@@ -158,7 +153,6 @@ export const DEFAULT_SETTINGS: Settings = {
   timeZone: null,
   timeZoneOverride: null,
   simple: true,
-  world: { enabled: true },
   profile: { name: '', about: '', tone: 'gentle' },
 }
 
