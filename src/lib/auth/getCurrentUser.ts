@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { users } from '@/lib/db/schema'
@@ -27,6 +28,23 @@ export function isEmailAllowed(email: string | null | undefined): boolean {
   return allowed.includes(email.toLowerCase())
 }
 
+/*
+ * Someone acting through a personal access token (the MCP server,
+ * src/app/api/mcp/route.ts). That route checks the token itself and runs its
+ * tools inside `actAs`; for that call alone, every route it uses sees this
+ * user. Nothing else sets it, and it is checked before the local test login,
+ * so a token is the only way in there, even in development.
+ */
+const acting = new AsyncLocalStorage<CurrentUser>()
+
+/** Runs `fn` as `user`, who has been identified by a token, not a session. */
+export function actAs<T>(user: CurrentUser, fn: () => Promise<T>): Promise<T> {
+  return acting.run(user, fn)
+}
+
+/** True inside `actAs`: for routes a token must never reach, such as making or revoking tokens. */
+export const viaToken = () => acting.getStore() !== undefined
+
 /**
  * The signed-in user, or null.
  *
@@ -41,6 +59,9 @@ export function isEmailAllowed(email: string | null | undefined): boolean {
  * database.
  */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
+  const asToken = acting.getStore()
+  if (asToken) return asToken
+
   // The local test user (see devTestUser.ts): a row of its own, never an existing one.
   if (devTestLogin()) {
     const row =

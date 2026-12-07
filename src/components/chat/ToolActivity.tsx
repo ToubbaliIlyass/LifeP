@@ -93,11 +93,9 @@ interface ToolActivityProps {
   onReviewProposals?: () => void
   /** After a day is planned: go and look at it. The plan shows as times on Today. */
   onOpenDay?: () => void
-  /** Open the Identity page, to see or change what counts. */
-  onOpenIdentity?: () => void
 }
 
-export function ToolActivity({ part, onReviewProposals, onOpenDay, onOpenIdentity }: ToolActivityProps) {
+export function ToolActivity({ part, onReviewProposals, onOpenDay }: ToolActivityProps) {
   const name = toolName(part)
   const input = (part.input ?? {}) as Record<string, unknown>
   const pending = part.state === 'input-streaming' || part.state === 'input-available'
@@ -253,28 +251,8 @@ export function ToolActivity({ part, onReviewProposals, onOpenDay, onOpenIdentit
     )
   }
 
-  // ── Who the user is becoming, added: what was added and what counts toward it ──
-  if (name === 'addIdentity') {
-    const out = part.output as { added?: { name: string; counts: string[]; already?: boolean }[] } | undefined
-    if (pending) return <Row icon={doing('thinking')} faint>Adding who you’re becoming…</Row>
-    const added = out?.added ?? []
-    return (
-      <div className="border border-border/60 bg-muted/30 rounded-xl px-3 py-2.5 flex items-start gap-2.5">
-        <Tuck state="accepted" size={60} decorative className="-ml-1 -my-1.5 shrink-0" />
-        <div className="min-w-0 flex-1 text-[length:calc(12.5px*var(--ts))] text-foreground/85">
-          {added.map((a) => (
-            <p key={a.name}>
-              <b className="font-semibold">{a.already ? `${a.name} was already there` : `Added ${a.name}`}</b>
-              {a.counts.length > 0 ? <span className="text-muted-foreground"> · counts {a.counts.slice(0, 3).join(', ')}</span> : <span className="text-muted-foreground"> · nothing in your lists fits yet</span>}
-            </p>
-          ))}
-        </div>
-        {onOpenIdentity && (
-          <button onClick={onOpenIdentity} className="text-[length:calc(11px*var(--ts))] font-semibold px-2.5 py-1 rounded-lg border border-border/60 hover:bg-muted/50 transition-colors shrink-0">Review</button>
-        )}
-      </div>
-    )
-  }
+  // addIdentity is gone: an old conversation that used it shows nothing for it.
+  if (name === 'addIdentity') return null
 
   if (name === 'getDay') {
     return (

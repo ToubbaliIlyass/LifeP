@@ -3,12 +3,14 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { devTestLogin } from '@/lib/auth/devTestUser'
 
 /**
- * Refreshes the Supabase session on every request and keeps unauthenticated
- * traffic out of the app.
+ * Refreshes the Supabase session on every page request and keeps
+ * unauthenticated people out of the app.
  *
- * This is the outer gate. Each API route still checks the session itself —
- * this gate alone is too easy to bypass with a matcher mistake, and the
- * routes are what actually touch personal data.
+ * API routes are left to themselves: each one checks the caller with
+ * getCurrentUser (or a secret, or a token), which verifies with Supabase and
+ * refreshes the session cookie there, as route handlers may. Checking here
+ * as well made every request — the sync check every 5 seconds above all —
+ * wait on Supabase twice.
  *
  * Named `proxy` rather than `middleware`: Next 16 deprecated the middleware
  * file convention in favour of this one, which always runs on the Node
@@ -20,13 +22,12 @@ import { devTestLogin } from '@/lib/auth/devTestUser'
  * a mistyped or stale URL gets the "nothing here" page with a way home, not a
  * sign-in screen that looks like the whole site is locked.
  */
-const PROTECTED = ['/app', '/api']
-/** Under /api, but guarded by their own secret rather than a session: the reminders job. */
-const OPEN_API = ['/api/reminders/dispatch']
-const isProtected = (pathname: string) =>
-  !OPEN_API.includes(pathname) && PROTECTED.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+const isProtected = (pathname: string) => pathname === '/app' || pathname.startsWith('/app/')
 
 export async function proxy(request: NextRequest) {
+  // Every API route checks its caller itself (see above).
+  if (request.nextUrl.pathname.startsWith('/api/')) return NextResponse.next({ request })
+
   // Local test user: no Supabase, straight to the app (see devTestUser.ts).
   if (devTestLogin()) {
     if (request.nextUrl.pathname === '/login') {
@@ -66,10 +67,6 @@ export async function proxy(request: NextRequest) {
 
   const { pathname } = request.nextUrl
   if (!data.user && isProtected(pathname)) {
-    // API callers get a status they can act on; browsers get the login page.
-    if (pathname.startsWith('/api/')) {
-      return NextResponse.json({ error: 'Not authenticated' }, { status: 401 })
-    }
     const url = request.nextUrl.clone()
     url.pathname = '/login'
     return NextResponse.redirect(url)

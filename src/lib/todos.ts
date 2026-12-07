@@ -1,10 +1,10 @@
-import { sessionsOf, type FocusSession } from '@/lib/focus'
 import type { Node, Edge } from '@/lib/db/schema'
 import { addDays, eventOccursOn } from '@/lib/date'
+import { answersOf, worthAsking } from '@/lib/how-long'
 import { blockOccursOn, firmnessOf } from '@/lib/sessions'
 import { statusOn, type EventStatus } from '@/lib/event-status'
 import { displayName } from '@/lib/graph/naming'
-import { toMinutes } from '@/lib/schedule'
+import { minutesToTime, toMinutes } from '@/lib/schedule'
 import { doneDatesOf, prayerKeyOf, type PrayerTime } from '@/lib/prayers'
 
 /**
@@ -50,6 +50,8 @@ export interface Todo {
   timePlanned: boolean
   /** How long it takes, in minutes, when known. */
   minutes: number | null
+  /** Ticking it asks how long it took: the planner still has its length to learn (src/lib/how-long.ts). */
+  askLength?: boolean
   tags: string[]
   checklist: ChecklistItem[]
   /** The project or area it sits in. */
@@ -74,8 +76,6 @@ export interface Todo {
   snoozedUntil?: string | null
   /** Marked as mattering more — or less — than the rest. */
   priority: 'high' | 'low' | null
-  /** Focus time: the stretches spent on it, as moments (src/lib/focus.ts). The last may still be running. */
-  sessions?: FocusSession[]
   /** Set on the five prayers only: which one. They repeat daily, at a time worked out each day. */
   prayerKey?: string
   /** On a draft only: becomes an Event (something you show up to) when saved, not a to-do. */
@@ -135,6 +135,8 @@ export interface DayEvent {
   snoozedUntil?: string | null
   /** How this day's showing up went; null while it is still on the list. See src/lib/event-status.ts. */
   status?: EventStatus | null
+  /** The project or area it belongs to, when it does. */
+  listId?: number | null
 }
 
 export interface TodosPayload {
@@ -166,11 +168,6 @@ export function reminderFields(p: Record<string, unknown>) {
   }
 }
 
-function minutesToTime(total: number): string {
-  const wrapped = ((total % 1440) + 1440) % 1440
-  return `${String(Math.floor(wrapped / 60)).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`
-}
-
 function checklistOf(v: unknown): ChecklistItem[] {
   if (!Array.isArray(v)) return []
   return v.flatMap((c, i) => {
@@ -188,6 +185,17 @@ function headingsOf(v: unknown): Heading[] {
     if (typeof item.id !== 'string' || typeof item.title !== 'string') return []
     return [{ id: item.id, title: item.title, ...(typeof item.note === 'string' ? { note: item.note } : {}) }]
   })
+}
+
+/** "daily" | "weekdays" | "weekly" as the recurrence a node stores; weekly repeats on `day`'s weekday. */
+export function recurrenceFor(repeats: unknown, day: string, days?: unknown): { frequency: string; daysOfWeek?: number[] } | null {
+  // "every tue and thu": the days said, rather than the one the to-do starts on.
+  const said = Array.isArray(days) ? days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6) : []
+  if (repeats === 'weekly' && said.length) return { frequency: 'weekly', daysOfWeek: said }
+  if (repeats === 'daily') return { frequency: 'daily' }
+  if (repeats === 'weekdays') return { frequency: 'weekdays', daysOfWeek: [1, 2, 3, 4, 5] }
+  if (repeats === 'weekly') return { frequency: 'weekly', daysOfWeek: [new Date(day + 'T00:00:00').getDay()] }
+  return null
 }
 
 /** The weekdays a rule comes back on, in the same terms as isDueOn (src/lib/date.ts). */
@@ -213,6 +221,9 @@ export function containerOf(nodeId: number, edges: Edge[], kindById: Map<number,
   }
   return area
 }
+
+/** The node types buildTodos reads: what its callers load, so the rest (learning records above all) stays unread. */
+export const TODO_TYPES = ['Task', 'Project', 'Goal', 'Event', 'TimeBlock']
 
 export function buildTodos({
   date,
@@ -281,6 +292,14 @@ export function buildTodos({
   }
 
   const prayerTime = new Map((prayers ?? []).map((t) => [t.key, t.time]))
+  // What each repeating to-do's finished rounds said they took (src/lib/how-long.ts).
+  const finishedRounds = new Map<number, Node[]>()
+  for (const n of nodes) {
+    const p = props(n)
+    if (n.type !== 'Task' || p.status !== 'done' || typeof p.took !== 'number') continue
+    const series = typeof p.seriesId === 'number' ? p.seriesId : n.id
+    finishedRounds.set(series, [...(finishedRounds.get(series) ?? []), n])
+  }
   const todos: Todo[] = []
 
   for (const n of nodes) {
@@ -342,9 +361,12 @@ export function buildTodos({
         order: typeof p.order === 'number' ? p.order : n.id,
         repeats: typeof recurrence?.frequency === 'string' ? recurrence.frequency : null,
         repeatDays: daysFor(recurrence?.frequency, (recurrence as { daysOfWeek?: unknown } | undefined)?.daysOfWeek),
+        ...(worthAsking(
+          { repeats: typeof recurrence?.frequency === 'string', prayer: false, done, minutes: typeof p.estimatedMinutes === 'number' && p.estimatedMinutes > 0 ? p.estimatedMinutes : null },
+          answersOf(finishedRounds.get(typeof p.seriesId === 'number' ? p.seriesId : n.id) ?? []),
+        ) ? { askLength: true } : {}),
         ...reminderFields(p),
         priority: p.priority === 'high' || p.priority === 'low' ? p.priority : null,
-        sessions: sessionsOf(p.focus),
       })
     }
   }
@@ -377,6 +399,7 @@ export function buildTodos({
       remindBefore: reminderFields(p).remindBefore,
       snoozedUntil: reminderFields(p).snoozedUntil,
       status: statusOn(p, day),
+      listId: containerOf(n.id, edges, kindById),
     }
   }
   for (let i = 0; i <= UPCOMING_DAYS; i++) {

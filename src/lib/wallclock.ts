@@ -46,11 +46,6 @@ export function setClockZone(zone: string | null) {
   } catch { /* storage blocked: the pin still holds for this page */ }
 }
 
-/** The zone pinned in Settings, if any. */
-export function pinnedZone(): string | null {
-  return pinned
-}
-
 /** The zone the user lives in: the pinned one, else what the browser says. */
 export function clockZone(): string | undefined {
   if (pinned) return pinned

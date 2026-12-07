@@ -1,7 +1,6 @@
 import { createNode, getNodes, updateNode } from '@/lib/graph/queries'
 import { logger } from '@/lib/log'
 import { audioCost, costOf, PRICES, type TokenUse } from '@/lib/ai/cost'
-import { todayStr } from '@/lib/date'
 
 /**
  * The running balance of what the AI has cost.
@@ -38,7 +37,7 @@ async function usageNode(userId: number) {
 }
 
 /** Adds a finished call to the balance. `seconds` is for transcription, which is billed by the minute. */
-export async function recordUsage(userId: number, use: TokenUse & { seconds?: number; free?: boolean }, source: string, today: string = todayStr()): Promise<void> {
+export async function recordUsage(userId: number, use: TokenUse & { seconds?: number; free?: boolean }, source: string, today: string): Promise<void> {
   try {
     const usd = use.free ? 0 : costOf(use) + (use.seconds ? audioCost(use.seconds) : 0)
     const node = await usageNode(userId)
@@ -59,7 +58,7 @@ export async function recordUsage(userId: number, use: TokenUse & { seconds?: nu
   }
 }
 
-export async function readUsage(userId: number, today: string = todayStr()): Promise<UsageSummary> {
+export async function readUsage(userId: number, today: string): Promise<UsageSummary> {
   const p = ((await usageNode(userId))?.properties ?? {}) as Record<string, unknown>
   const months = (p.months ?? {}) as Record<string, unknown>
   const days = (p.days ?? {}) as Record<string, unknown>

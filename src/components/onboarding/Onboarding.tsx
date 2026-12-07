@@ -30,7 +30,7 @@ import { BTN_PRIMARY } from '@/components/ui/buttons'
  * what the three questions are, then the questions. Skip is there from the first.
  */
 
-/** The one question: what is fixed in the week. Who they are becoming and when they like to work are learned from use, or said to Tuck. */
+/** The one question: what is fixed in the week. What they are working toward and when they like to work are learned from use, or said to Tuck. */
 const QUESTIONS = [
   { step: 'week', title: 'Your week', why: 'What’s already fixed: classes, shifts, training.', becomes: 'Becomes weekly events on your calendar, and nothing gets planned over them.' },
 ] as const

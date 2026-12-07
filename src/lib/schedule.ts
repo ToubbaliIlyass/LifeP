@@ -74,6 +74,12 @@ export function toMinutes(time: string): number {
   return h * 60 + m
 }
 
+/** Minutes past midnight as HH:MM, wrapping round midnight either way. */
+export function minutesToTime(total: number): string {
+  const wrapped = ((total % 1440) + 1440) % 1440
+  return `${String(Math.floor(wrapped / 60)).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`
+}
+
 export function fromMinutes(total: number): string {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
 }
@@ -101,11 +107,6 @@ export function mergeIntervals(intervals: BusyInterval[]): BusyInterval[] {
     else merged.push({ ...next })
   }
   return merged
-}
-
-/** Minutes of the day covered by these stretches, counting overlap once. */
-export function occupiedMinutes(intervals: BusyInterval[]): number {
-  return mergeIntervals(intervals).reduce((sum, i) => sum + (i.end - i.start), 0)
 }
 
 const PRIORITY_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 }

@@ -1,57 +1,23 @@
 import { applyReminderChanges } from '@/lib/reminders'
 import { nowFor } from '@/lib/reminders-server'
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
-import { createEdge, deleteEdge, getEdges, getNodeById, getNodes, updateNode } from '@/lib/graph/queries'
-import { todayStr } from '@/lib/date'
+import { getNodeById, updateNode } from '@/lib/graph/queries'
+import { relink } from '@/lib/graph/relink'
 import { doneDatesOf, prayerKeyOf, withPrayerDone } from '@/lib/prayers'
 import { blockStartFor, forgetDone, recordDone, seriesOf } from '@/lib/availability'
 import { clockFor } from '@/lib/clock-server'
+import { recurrenceFor } from '@/lib/todos'
 import { setTaskStatus } from '@/lib/tasks'
 import { moveTaskTime, setTaskTime } from '@/lib/task-time'
-import { isRunning, pauseFocus, sessionsOf, startFocus } from '@/lib/focus'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 /** A date, null to clear it, or undefined when the field was not sent or is not one. */
 const day = (v: unknown) => (v === null ? null : typeof v === 'string' && DATE.test(v) ? v : undefined)
 
-/** How a node stores "daily" | "weekdays" | "weekly"; weekly repeats on `day`'s weekday. */
-function recurrenceFor(repeats: unknown, day: string, days?: unknown): { frequency: string; daysOfWeek?: number[] } | null {
-  // "every tue and thu": the days said, rather than the one the to-do is on.
-  const said = Array.isArray(days) ? days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6) : []
-  if (repeats === 'weekly' && said.length) return { frequency: 'weekly', daysOfWeek: said }
-  if (repeats === 'daily') return { frequency: 'daily' }
-  if (repeats === 'weekdays') return { frequency: 'weekdays', daysOfWeek: [1, 2, 3, 4, 5] }
-  if (repeats === 'weekly') return { frequency: 'weekly', daysOfWeek: [new Date(day + 'T00:00:00').getDay()] }
-  return null
-}
 
 function put(props: Record<string, unknown>, key: string, value: unknown) {
   if (value === null || value === '' || value === false) delete props[key]
   else props[key] = value
-}
-
-/**
- * Moves `nodeId` into a list, or out of every list when `targetId` is null.
- *
- * Membership is an edge, so that the assistant and the planner see the same
- * thing the sidebar does. Only links to lists of the kinds given are cut — a
- * to-do related to something else entirely keeps that link.
- */
-async function relink(userId: number, nodeId: number, targetId: number | null, kinds: string[]) {
-  const [nodes, edges] = await Promise.all([getNodes(userId), getEdges(userId)])
-  const typeById = new Map(nodes.map((n) => [n.id, n.type]))
-  if (targetId !== null && !kinds.includes(typeById.get(targetId) ?? '')) return false
-
-  let linked = false
-  for (const e of edges) {
-    if (e.type === 'scheduled-for') continue
-    const other = e.sourceId === nodeId ? e.targetId : e.targetId === nodeId ? e.sourceId : null
-    if (other === null || !kinds.includes(typeById.get(other) ?? '')) continue
-    if (other === targetId && !linked) { linked = true; continue }
-    await deleteEdge(userId, e.id)
-  }
-  if (targetId !== null && !linked) await createEdge(userId, nodeId, targetId, 'part-of')
-  return true
 }
 
 /**
@@ -63,7 +29,7 @@ async function relink(userId: number, nodeId: number, targetId: number | null, k
  *
  * Body, all optional: { title, notes, when, evening, someday, deadline,
  *   repeats, repeatDays, reminder, time, minutes, tags, checklist, sessions, order, listId, headingId,
- *   headings, areaId, done, focusAction: 'start' | 'pause' }
+ *   headings, areaId, done }
  */
 export async function PATCH(
   request: Request,
@@ -81,6 +47,8 @@ export async function PATCH(
 
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
   const props = { ...(node.properties as Record<string, unknown>) }
+  // The user's day, not the server's: in UTC it is still yesterday for an hour after a Casablanca midnight.
+  const clock = await clockFor(user.id, body.tz)
   // One of the five: ticked, noted and tagged like any to-do, but its day, its
   // time and its repeating are the app's to work out, not something to edit.
   const prayer = node.type === 'Task' ? prayerKeyOf(props) : null
@@ -134,36 +102,16 @@ export async function PATCH(
     const deadline = day(body.deadline)
     if (deadline !== undefined) put(props, 'deadline', deadline)
     if (Array.isArray(body.checklist)) put(props, 'checklist', body.checklist.length ? body.checklist : null)
-    // Focus time: the stretches as the screen has them, cleaned (src/lib/focus.ts).
-    if (Array.isArray(body.sessions)) { const kept = sessionsOf(body.sessions); put(props, 'focus', kept.length ? kept : null) }
-    // Start or pause, applied here to what is stored and at the server's own clock: two devices cannot write over
-    // each other's stretches or disagree about the time, and starting one pauses whatever else was running.
-    if (node.type === 'Task' && (body.focusAction === 'start' || body.focusAction === 'pause')) {
-      const at = new Date().toISOString()
-      const cur = sessionsOf(props.focus)
-      const next = body.focusAction === 'start' ? startFocus(cur, at) : pauseFocus(cur, at)
-      put(props, 'focus', next.length ? next : null)
-      if (body.focusAction === 'start') {
-        for (const n of await getNodes(user.id)) {
-          if (n.id === id || n.type !== 'Task') continue
-          const p = n.properties as Record<string, unknown>
-          const other = sessionsOf(p.focus)
-          if (isRunning(other)) await updateNode(user.id, n.id, { ...p, focus: pauseFocus(other, at) })
-        }
-      }
-    }
-    // Finishing a to-do ends its running stretch, whoever finishes it (the screen, or the assistant).
-    if (body.done === true && Array.isArray(props.focus)) put(props, 'focus', pauseFocus(sessionsOf(props.focus), new Date().toISOString()))
     // A heading belongs to one project, so leaving the project leaves it too.
     if ('headingId' in body) put(props, 'headingId', typeof body.headingId === 'string' ? body.headingId : null)
     else if ('listId' in body) delete props.headingId
     // Read after `when`, so "every Thursday" follows the day just chosen.
     // A time is a time on a day: given one with no day yet, it is for today.
     const time = body.time === null ? null : typeof body.time === 'string' && /^\d{2}:\d{2}$/.test(body.time) ? body.time : undefined
-    if (time && typeof props.dueDate !== 'string') { props.dueDate = todayStr(); delete props.someday }
+    if (time && typeof props.dueDate !== 'string') { props.dueDate = clock.date; delete props.someday }
     if (typeof body.minutes === 'number' && body.minutes > 0) props.estimatedMinutes = Math.min(Math.round(body.minutes), 8 * 60)
     if ('repeats' in body) {
-      put(props, 'recurrence', recurrenceFor(body.repeats, typeof props.dueDate === 'string' ? props.dueDate : todayStr(), body.repeatDays))
+      put(props, 'recurrence', recurrenceFor(body.repeats, typeof props.dueDate === 'string' ? props.dueDate : clock.date, body.repeatDays))
     }
   }
 
@@ -193,7 +141,6 @@ export async function PATCH(
   // A prayer is the exception: it never finishes, it is prayed on a day.
   let spawned: { id: number } | null = null
   if (node.type === 'Task' && typeof body.done === 'boolean') {
-    const clock = await clockFor(user.id, body.tz)
     let wasDone: boolean
     if (prayer) {
       wasDone = doneDatesOf(props).includes(clock.date)

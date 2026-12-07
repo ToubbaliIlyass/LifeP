@@ -4,10 +4,10 @@ import { useEffect, useState } from 'react'
 import { Clock } from 'lucide-react'
 import type { Rhythm } from '@/lib/rhythm'
 import { clockZone } from '@/lib/wallclock'
+import { toMinutes as toMin } from '@/lib/schedule'
 import { BTN_PRIMARY } from '@/components/ui/buttons'
 
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
-const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
 const INITIAL = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 /** Plan and reality closer than this are the same time. */
 const NEAR_MINUTES = 30

@@ -1,4 +1,4 @@
-import { createNode, getNodeById, updateNode } from '@/lib/graph/queries'
+import { createNode, getNodeById, getNodes, updateNode } from '@/lib/graph/queries'
 import { nextDueDate, todayStr } from '@/lib/date'
 import type { Node } from '@/lib/db/schema'
 
@@ -40,8 +40,8 @@ export async function setTaskStatus(userId: number, taskId: number, status: stri
   const updated = (await updateNode(userId, taskId, props)) ?? task
 
   // A recurring Task completing shouldn't just vanish — it should hand off
-  // to its next occurrence. Only fires on the todo/in-progress -> done transition, never
-  // on undo, so toggling done/undone repeatedly can't spawn duplicates.
+  // to its next occurrence. Only on the todo/in-progress -> done transition; and
+  // ticked, unticked and ticked again, it finds the round it already made rather than making another.
   const recurrence = props.recurrence as Recurrence | undefined
   let spawned: { id: number } | null = null
   if (status === 'done' && previous !== 'done' && recurrence?.frequency) {
@@ -50,7 +50,13 @@ export async function setTaskStatus(userId: number, taskId: number, status: stri
     // A deadline is where a repeating to-do stops: "review every day, due
     // Wednesday" means every day up to Wednesday, and nothing after it.
     const deadline = typeof props.deadline === 'string' ? props.deadline : null
-    if (!deadline || next <= deadline) {
+    const series = typeof props.seriesId === 'number' ? props.seriesId : taskId
+    const made = (await getNodes(userId, { type: 'Task' })).find((n) => {
+      const p = n.properties as Record<string, unknown>
+      return n.id !== taskId && p.seriesId === series && p.dueDate === next && p.status !== 'done'
+    })
+    if (made) spawned = { id: made.id }
+    else if (!deadline || next <= deadline) {
       const created = await createNode(userId, 'Task', {
         ...props,
         status: 'todo',
@@ -60,8 +66,11 @@ export async function setTaskStatus(userId: number, taskId: number, status: stri
         completedAt: undefined,
         // Skips belong to the occurrence they were made on (src/lib/skip.ts).
         skipped: undefined,
-        // Focus time belongs to the time round it was spent on (src/lib/focus.ts).
+        // Old focus-timer data (the timer is gone) stays with the round it was recorded on.
         focus: undefined,
+        // So does how long that round took (src/lib/how-long.ts).
+        took: undefined,
+        tookAt: undefined,
         // Each occurrence starts with its checklist unticked.
         ...(Array.isArray(props.checklist)
           ? { checklist: (props.checklist as Record<string, unknown>[]).map((c) => ({ ...c, done: false })) }

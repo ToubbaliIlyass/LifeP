@@ -778,7 +778,7 @@ function InlineProposal({ id }: { id: number }) {
  * The answer, in the full-screen conversation: the sentence or two Tuck says
  * large, then the changes under it. A plan, a rearrangement or a set of areas
  * is the review card itself, there to untick and approve; what was simply done
- * (an identity added, a day planned) is a one-line row.
+ * (a day planned) is a one-line row.
  */
 function ReplyCards({ message, onNavigate, live }: { message: UIMessage; onNavigate?: (tab: string) => void; live: boolean }) {
   return (
@@ -806,7 +806,6 @@ function ReplyCards({ message, onNavigate, live }: { message: UIMessage; onNavig
             part={tp}
             onReviewProposals={onNavigate ? () => onNavigate('proposals') : undefined}
             onOpenDay={onNavigate ? () => onNavigate('today') : undefined}
-            onOpenIdentity={onNavigate ? () => onNavigate('world') : undefined}
           />
         )
       })}
@@ -916,7 +915,6 @@ function Message({ message, onNavigate, chat = false, live = false }: {
               part={part as ToolPart}
               onReviewProposals={onNavigate ? () => onNavigate('proposals') : undefined}
               onOpenDay={onNavigate ? () => onNavigate('today') : undefined}
-              onOpenIdentity={onNavigate ? () => onNavigate('world') : undefined}
             />
           )
         }

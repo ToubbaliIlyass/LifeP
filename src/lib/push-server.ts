@@ -5,7 +5,7 @@ import { nodes, users } from '@/lib/db/schema'
 import { createNode, deleteNode, getEdges, getNodes, updateNode } from '@/lib/graph/queries'
 import { readSettings } from '@/lib/settings'
 import { momentIn, zoneFor } from '@/lib/clock'
-import { buildTodos } from '@/lib/todos'
+import { buildTodos, TODO_TYPES } from '@/lib/todos'
 import { dueReminders, markSent, remindersIn, sentOn, type Reminder } from '@/lib/reminders'
 
 /**
@@ -88,8 +88,7 @@ function payloadFor(r: Reminder): PushPayload {
 
 /** Sends one user's due reminders; returns how many went out. */
 export async function dispatchFor(userId: number): Promise<number> {
-  const all = await getNodes(userId)
-  if (!all.some((n) => n.type === PUSH_TYPE)) return 0
+  const all = await getNodes(userId, { types: TODO_TYPES })
   const settings = await readSettings(userId)
   const zone = zoneFor(null, settings.timeZone, settings.timeZoneOverride)
   const now = momentIn(zone)

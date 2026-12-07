@@ -32,7 +32,7 @@ export default function DayPlannerPage() {
           h: 'Still a really good list',
           list: [
             'Inbox, Today, Upcoming, Anytime and Someday, plus a Logbook.',
-            'Projects with headings, habits with streaks, deadlines kept apart from the day.',
+            'Areas and projects with headings, to-dos that repeat, deadlines kept apart from the day.',
             'Keyboard first: N for a new to-do, Space to complete, T for Today, E for This evening.',
           ],
         },

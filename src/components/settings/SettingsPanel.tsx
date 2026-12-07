@@ -2,13 +2,14 @@
 
 import { NotificationsControl } from './NotificationsControl'
 import { SoundControl } from './SoundControl'
+import { ConnectAI } from './ConnectAI'
 import { toastDismiss, toastError, toastNote, toastStanding } from '@/lib/toast'
 import { AiBalance } from '@/components/todos/AiBalance'
 import { InstallControl } from '@/components/install/InstallControl'
 import { useInstall } from '@/components/install/InstallApp'
 import { TuckAbout } from '@/components/tuck/TuckAbout'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, ChevronLeft, Clock, Coins, Database, User, Bell, Heart, Zap, Smile, Palette as PaletteIcon, Globe, Download, LogOut, MapPin, Maximize2, Minimize2, Monitor, Moon, Palette, PanelLeftClose, RotateCcw, X, SlidersHorizontal, Sun, Trash2, Upload, Volume2 } from 'lucide-react'
+import { Check, ChevronLeft, Clock, Coins, Database, User, Bell, Heart, Zap, Smile, Palette as PaletteIcon, Globe, Download, LogOut, MapPin, Maximize2, Minimize2, Monitor, Moon, Palette, PanelLeftClose, Plug, RotateCcw, X, SlidersHorizontal, Sun, Trash2, Upload, Volume2 } from 'lucide-react'
 import { THEMES, CUSTOM_PREFIX, customHex, isCustomTheme, applyTheme, applyMode, storedMode, storedTheme } from '@/lib/themes'
 import type { LucideIcon } from 'lucide-react'
 import { Select } from '@/components/ui/Select'
@@ -545,6 +546,10 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
                 <RotateCcw className="w-3.5 h-3.5" /> Run setup again
               </button>
           </div>
+        </Section>
+
+        <Section title="Connect an AI" icon={Plug} hint="Claude Code or Claude Desktop.">
+          <ConnectAI />
         </Section>
 
         <Section title="AI usage" icon={Coins} hint="An estimate, not the bill.">

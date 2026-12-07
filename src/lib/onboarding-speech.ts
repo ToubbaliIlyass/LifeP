@@ -8,13 +8,11 @@ import { z } from 'zod'
  * "25:70" or a day 9 cannot reach the calendar however it was said.
  */
 
-export const STEPS = ['week', 'who', 'when'] as const
+export const STEPS = ['week', 'when'] as const
 export type Step = (typeof STEPS)[number]
 
 /** A fixed, weekly thing: becomes an Event on the calendar. */
 export interface WeekItem { name: string; days: number[]; time: string; minutes: number }
-/** A person they are becoming: becomes an Identity. */
-export interface WhoItem { name: string }
 /** When they like to do things: becomes an availability rule the planner reads. */
 export interface WhenItem { kind: 'prefer' | 'busy' | 'free'; activity: string; days: number[]; start: string; end: string }
 
@@ -26,12 +24,6 @@ export const WeekSchema = z.object({
     days,
     time: z.string().describe('Start, HH:MM 24h.'),
     minutes: z.number().nullable().describe('How long, if said; null otherwise.'),
-  })),
-})
-
-export const WhoSchema = z.object({
-  items: z.array(z.object({
-    name: z.string().describe('Finishes "I’m becoming …": "a runner", "someone who writes". Lower case, short.'),
   })),
 })
 
@@ -67,18 +59,6 @@ export function cleanWeek(items: Partial<WeekItem>[]): WeekItem[] {
     out.push({ name, days: d, time: i.time, minutes })
   }
   return out.slice(0, MAX)
-}
-
-export function cleanWho(items: Partial<WhoItem>[]): WhoItem[] {
-  const seen = new Set<string>()
-  const out: WhoItem[] = []
-  for (const i of items) {
-    const name = clip(i.name, 80).replace(/^i['’]?m becoming\s+/i, '')
-    if (!name || seen.has(name.toLowerCase())) continue
-    seen.add(name.toLowerCase())
-    out.push({ name })
-  }
-  return out.slice(0, 8)
 }
 
 const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))

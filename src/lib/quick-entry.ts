@@ -1,4 +1,5 @@
 import { addDays, isDueOn } from '@/lib/date'
+import { toMinutes as toMin } from '@/lib/schedule'
 import { parseWhen, splitWhen } from '@/lib/jump-start'
 
 /**
@@ -111,7 +112,6 @@ function timeAt(words: string[], i: number): { time: string; used: number; merid
   return null
 }
 
-const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))
 
 /**
  * How long a range lasts. An end with no am/pm that would land before the

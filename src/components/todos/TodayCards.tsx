@@ -5,8 +5,6 @@ import { CatchUp } from '@/components/todos/CatchUp'
 import { CheckIn } from '@/components/todos/CheckIn'
 import { WeekReflection } from '@/components/todos/WeekReflection'
 import { WhatsNext } from '@/components/todos/WhatsNext'
-import { FocusBanner } from '@/components/focus/FocusBanner'
-import { useFocus } from '@/components/focus/useFocus'
 import { useTodos } from '@/components/todos/TodosProvider'
 import { HelpCard } from '@/components/tuck/HelpCard'
 import { startListening } from '@/components/today/TodayAssistant'
@@ -24,7 +22,6 @@ import { wallNow } from '@/lib/wallclock'
  */
 export function TodayCards({ date }: { date: string }) {
   const { ready, todos, lists, events } = useTodos()
-  const { running } = useFocus()
   const [now, setNow] = useState(() => wallNow())
   // Put-away is remembered on this device, so it is read after mount, once
   // the server and the first client render agree.
@@ -63,9 +60,7 @@ export function TodayCards({ date }: { date: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per visit, with what the data was when it arrived
   }, [mounted, ready])
 
-  // One slot. A timer running is what you are doing now, so it comes first; then Tuck, when there is something to say;
-  // otherwise here is what to do now. Never stacked.
-  if (running) return <FocusBanner todo={running} date={date} />
+  // One slot: Tuck, when there is something to say; otherwise here is what to do now. Never stacked.
   return (
     <>
       {card?.kind === 'catch-up' && <CatchUp date={date} onAway={() => putAway(awayKey.catchUp(date))} />}

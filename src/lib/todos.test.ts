@@ -101,3 +101,15 @@ test('a list kept off Today takes its to-dos off the day, and its projects with 
   assert.ok(isAnytime(t(a.id), TODAY), 'hiding is about Today only')
   assert.deepEqual(counts(todos, lists, TODAY), { inbox: 0, today: 2, due: 1 })
 })
+
+test('an event linked to a project or an area says which', () => {
+  const project = node('Project', { name: 'Launch', status: 'active' })
+  const area = node('Goal', { name: 'Health', status: 'active' })
+  const demo = node('Event', { name: 'Demo day', date: TODAY, time: '10:00', frequency: 'once' })
+  const gym = node('Event', { name: 'Gym', date: TODAY, frequency: 'daily' })
+  const loose = node('Event', { name: 'Coffee', date: TODAY, frequency: 'once' })
+  const { events } = buildTodos({ date: TODAY, nodes: [project, area, demo, gym, loose], edges: [edge(demo.id, project.id), edge(gym.id, area.id)] })
+  assert.equal(events.find((e) => e.id === demo.id)!.listId, project.id)
+  assert.ok(events.filter((e) => e.id === gym.id).every((e) => e.listId === area.id))
+  assert.equal(events.find((e) => e.id === loose.id)!.listId, null)
+})

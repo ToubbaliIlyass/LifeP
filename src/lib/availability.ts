@@ -1,7 +1,8 @@
-import { getNodes, getEdges, getNodeById, createNode, updateNode, deleteNode } from '@/lib/graph/queries'
+import { getNodes, getEdges, createNode, updateNode, deleteNode } from '@/lib/graph/queries'
 import { todayStr, addDays } from '@/lib/date'
 import { fromMinutes, toMinutes, type BusyInterval } from '@/lib/schedule'
 import { daysLabel } from '@/lib/days'
+import { answersOf, learnedMinutes, lengthText, worthChanging } from '@/lib/how-long'
 
 /**
  * A quiet memory of when the user can actually do things.
@@ -125,11 +126,6 @@ const CLUSTER_WINDOW_MINUTES = 45
 /** An hour needs at least this net score to count as a good time. */
 const MIN_HOUR_SCORE = 2
 
-export function nowMinutes(): number {
-  const d = new Date()
-  return d.getHours() * 60 + d.getMinutes()
-}
-
 export function dowOf(date: string): number {
   return new Date(date + 'T00:00:00').getDay()
 }
@@ -201,19 +197,6 @@ export async function forgetDone(
   } catch {
     // A side effect, like recordSignal.
   }
-}
-
-function nameOf(p: Record<string, unknown>, fallback: string): string {
-  return typeof p.name === 'string' ? p.name : typeof p.title === 'string' ? p.title : fallback
-}
-
-/** The Task a time block is for, if it is for anything. */
-export async function blockSource(userId: number, blockId: number) {
-  const edge = (await getEdges(userId, { sourceId: blockId, type: 'scheduled-for' }))[0]
-  if (!edge) return null
-  const node = await getNodeById(userId, edge.targetId)
-  if (!node) return null
-  return { id: node.id, type: node.type, name: nameOf(node.properties as Record<string, unknown>, `${node.type} #${node.id}`) }
 }
 
 /** Start minute of the block that put this item on this date, if there is one. */
@@ -331,9 +314,10 @@ function parseRule(id: number, raw: unknown): AvailabilityRule | null {
 }
 
 export async function loadAvailability(userId: number): Promise<AvailabilityProfile> {
-  const [signalNodes, ruleNodes] = await Promise.all([
+  const [signalNodes, ruleNodes, taskNodes] = await Promise.all([
     getNodes(userId, { type: 'ActivitySignal' }),
     getNodes(userId, { type: 'AvailabilityRule' }),
+    getNodes(userId, { type: 'Task' }),
   ])
   const since = addDays(todayStr(), -WINDOW_DAYS)
   const signals = signalNodes
@@ -342,12 +326,29 @@ export async function loadAvailability(userId: number): Promise<AvailabilityProf
       typeof s.date === 'string' && s.date >= since && typeof s.minute === 'number' && typeof s.itemId === 'number',
     )
   const rules = ruleNodes.map((n) => parseRule(n.id, n.properties)).filter((r): r is AvailabilityRule => !!r)
-  return buildProfile(signals, rules)
+  return buildProfile(signals, rules, lengthsOf(taskNodes))
+}
+
+/** What "how long did that take?" has taught, per repeating to-do (src/lib/how-long.ts): only where it differs from the first plan. */
+export function lengthsOf(tasks: { id: number; properties: unknown }[]): LearnedLength[] {
+  const bySeries = new Map<number, { id: number; properties: unknown }[]>()
+  for (const t of tasks) bySeries.set(seriesOf(t), [...(bySeries.get(seriesOf(t)) ?? []), t])
+  const out: LearnedLength[] = []
+  for (const rounds of bySeries.values()) {
+    const answers = answersOf(rounds.filter((r) => (r.properties as Record<string, unknown>)?.status === 'done'))
+    const learned = learnedMinutes(answers)
+    if (learned === null || !worthChanging(learned, answers[0].planned)) continue
+    const p = (rounds[rounds.length - 1].properties ?? {}) as Record<string, unknown>
+    out.push({ name: typeof p.name === 'string' ? p.name : 'A to-do', learned, planned: answers[0].planned, answers: answers.length })
+  }
+  return out
 }
 
 
 /** Pure, so it can be reasoned about (and tested) without a database. */
-export function buildProfile(signals: ActivitySignal[], rules: AvailabilityRule[]): AvailabilityProfile {
+export interface LearnedLength { name: string; learned: number; planned: number | null; answers: number }
+
+export function buildProfile(signals: ActivitySignal[], rules: AvailabilityRule[], lengths: LearnedLength[] = []): AvailabilityProfile {
   // Weekdays and weekends are scored separately: most lives have two rhythms,
   // and seven separate ones would need months of data before saying anything.
   const scores = { weekday: new Array<number>(24).fill(0), weekend: new Array<number>(24).fill(0) }
@@ -580,6 +581,9 @@ export function buildProfile(signals: ActivitySignal[], rules: AvailabilityRule[
       for (const h of this.suggestedRoutines()) {
         const when = h.usualStart !== null ? ` around ${fromMinutes(h.usualStart)}` : ''
         lines.push(`- learned: the user keeps doing "${h.name}"${when} (${h.times} times) but does not track it -- offer to make it a repeating to-do if it comes up`)
+      }
+      for (const l of lengths) {
+        lines.push(`- learned: "${l.name}" really takes about ${lengthText(l.learned)}${l.planned ? `, not the ${lengthText(l.planned)} first planned` : ''} (the user said so ${l.answers} times) -- give it that long, and expect similar things to take longer or shorter in the same way`)
       }
       if (lines.length === 0) return ''
       return [

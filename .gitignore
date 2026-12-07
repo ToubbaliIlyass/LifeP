@@ -66,3 +66,6 @@ data/migration/
 
 # Local database backups taken before data clean-ups: personal data, never committed.
 *-backup.json
+
+# graphify: the code graph, rebuilt with `graphify update .`
+graphify-out/

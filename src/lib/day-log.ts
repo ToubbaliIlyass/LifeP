@@ -1,10 +1,10 @@
-import { createEdge, createNode, deleteNode, getEdges, getNodeById, getNodes, updateNode } from '@/lib/graph/queries'
-import { eventOccursOn, todayStr } from '@/lib/date'
+import { createEdge, createNode, getEdges, getNodeById, getNodes, updateNode } from '@/lib/graph/queries'
+import { todayStr } from '@/lib/date'
 import { toMinutes, fromMinutes, DEFAULT_TASK_MINUTES } from '@/lib/schedule'
 import { doneDatesOf, prayerKeyOf, withPrayerDone } from '@/lib/prayers'
 import { recordSignal, seriesOf } from '@/lib/availability'
 import { setTaskStatus } from '@/lib/tasks'
-import { buildSessions, blockOccursOn, batchLabel } from '@/lib/sessions'
+import { buildSessions, blockOccursOn } from '@/lib/sessions'
 import { displayName } from '@/lib/graph/naming'
 import type { Node } from '@/lib/db/schema'
 
@@ -291,88 +291,4 @@ export interface DayLog {
   date: string
   planned: { kind: 'block' | 'event'; name: string; start: string; end: string }[]
   happened: DayLogEntry[]
-}
-
-/**
- * One day, planned against what happened. The planned side is the calendar
- * as it stands; the happened side is every signal recorded for the date,
- * clicked or told.
- */
-export async function readDayLog(userId: number, date: string): Promise<DayLog> {
-  const nodes = await getNodes(userId)
-  const byId = new Map(nodes.map((n) => [n.id, n]))
-  const edges = await getEdges(userId, { type: 'scheduled-for' })
-
-  const planned: DayLog['planned'] = []
-  for (const s of buildSessions({
-    blocks: nodes.filter((n) => n.type === 'TimeBlock'),
-    edges,
-    byId,
-    date,
-  })) {
-    planned.push({
-      kind: 'block',
-      name: s.label ?? (s.tasks.length === 1 ? s.tasks[0].name : s.tasks.length ? batchLabel(s.tasks) : 'Time block'),
-      start: s.startTime,
-      end: s.endTime,
-    })
-  }
-  for (const e of nodes.filter((n) => n.type === 'Event')) {
-    const p = e.properties as Record<string, unknown>
-    if (typeof p.time !== 'string') continue
-    const occurs = eventOccursOn({
-      date: typeof p.date === 'string' ? p.date : null,
-      frequency: typeof p.frequency === 'string' ? p.frequency : null,
-      daysOfWeek: Array.isArray(p.daysOfWeek) ? (p.daysOfWeek as number[]) : null,
-      until: typeof p.until === 'string' ? p.until : null,
-    }, date)
-    if (!occurs) continue
-    planned.push({
-      kind: 'event',
-      name: displayName('Event', p),
-      start: p.time,
-      end: fromMinutes(toMinutes(p.time) + (typeof p.duration === 'number' ? p.duration : 60)),
-    })
-  }
-  planned.sort((a, b) => a.start.localeCompare(b.start))
-
-  const happened: DayLogEntry[] = nodes
-    .filter((n) => n.type === 'ActivitySignal' && (n.properties as Record<string, unknown>).date === date)
-    .map((n) => {
-      const p = n.properties as Record<string, unknown>
-      const minute = typeof p.minute === 'number' ? p.minute : null
-      const endMinute = typeof p.endMinute === 'number' ? p.endMinute : null
-      const plannedAt = typeof p.plannedMinute === 'number' ? p.plannedMinute : null
-      return {
-        id: n.id,
-        source: (typeof p.kind === 'string' ? p.kind : 'done') as DayLogEntry['source'],
-        name: typeof p.name === 'string' ? p.name : 'Something',
-        itemType: typeof p.itemType === 'string' ? p.itemType : 'Activity',
-        start: minute !== null ? fromMinutes(minute) : null,
-        end: endMinute !== null ? fromMinutes(endMinute) : null,
-        approximate: p.approximate === true,
-        plannedFor: plannedAt !== null && minute !== null && Math.abs(plannedAt - minute) >= 30 ? fromMinutes(plannedAt) : null,
-      }
-    })
-    // In time order, untimed last; within the same minute what the user said
-    // comes before the click that recorded the same thing.
-    .sort((a, b) =>
-      (a.start ?? '99:99').localeCompare(b.start ?? '99:99') ||
-      Number(b.source === 'reported') - Number(a.source === 'reported'))
-
-  return { date, planned, happened }
-}
-
-/**
- * Removes one entry. Only reported entries: a click's signal is a record of
- * something the user did in the app, and deleting it would just make the
- * learning forget a fact. A report can be wrong — a misheard time — and the
- * user has to be able to take it back.
- */
-export async function deleteLogEntry(userId: number, id: number): Promise<boolean> {
-  const node = await getNodeById(userId, id)
-  if (!node || node.type !== 'ActivitySignal') return false
-  if ((node.properties as Record<string, unknown>).kind !== 'reported') return false
-  await deleteNode(userId, id)
-  return true
 }

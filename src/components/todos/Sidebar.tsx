@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, Eye, EyeOff, Inbox as ProposalsIcon, Keyboard, Layers, Mic, Moon, Pencil, Plus, Search, SlidersHorizontal, Square, Sun, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronRight, Circle, Eye, EyeOff, Inbox as ProposalsIcon, Keyboard, Layers, Mic, Moon, Pencil, Plus, Search, SlidersHorizontal, Square, Sun, Trash2 } from 'lucide-react'
 import { useMode } from '@/lib/useMode'
 import { useDrawerSwipe } from '@/lib/useDrawerSwipe'
 import { addDays } from '@/lib/date'
@@ -12,10 +12,15 @@ import { ProgressRing, VIEW_META } from './parts'
 import { AttachButton } from '@/components/chat/attachments'
 import { ASSISTANT_TRIGGER } from '@/components/today/TodayAssistant'
 import { BTN_PRIMARY } from '@/components/ui/buttons'
+import { safeGet, safeSet } from '@/lib/storage'
 
 const SB_MIN = 260
 const SB_MAX = 480
 const SB_DEFAULT = 284
+/** Which areas are folded, on this device. */
+const FOLDED_KEY = 'acture-areas-folded'
+/** How long a drag must hover over a folded area before it opens. */
+const SPRING_MS = 650
 
 /** Sets the sidebar's width for the whole page (the lists and the cards beside it read it) and remembers it on this device. */
 function setSidebarWidth(px: number, save: boolean) {
@@ -154,7 +159,7 @@ export function Sidebar({
   /** Opens the assistant with these attached. */
   onAttach: (files: FileList) => void
 }) {
-  const { todos, lists, date, patch, toggle, dragId, dragIds, setDragIds, plusDragging, setPlusDragging, startDraft, createList, patchList, removeList } = useTodos()
+  const { todos, lists, date, patch, toggle, dragId, dragIds, setDragIds, plusDragging, setPlusDragging, startDraft, createList, patchList, removeList, convertList } = useTodos()
   const asideRef = useRef<HTMLElement>(null)
   const swipe = useDrawerSwipe(asideRef, open, onClose)
   const [over, setOver] = useState<string | null>(null)
@@ -170,6 +175,44 @@ export function Sidebar({
   const projects = lists.filter((l) => l.kind === 'project' && !l.done).sort(byOrder)
   const areas = lists.filter((l) => l.kind === 'area' && !l.done).sort(byOrder)
   const areaIds = new Set(areas.map((a) => a.id))
+
+  /*
+   * Areas fold away: the chevron on an area's row hides its projects, and the
+   * choice is kept on this device. Read after mount, so the server's render
+   * and the first one here agree. A folded area still shows the project you
+   * are in, so the open list never disappears from the sidebar; and hovering
+   * over a folded area while dragging opens it, so a project inside can still
+   * be dropped on.
+   */
+  const [folded, setFolded] = useState<Set<number>>(new Set())
+  useEffect(() => {
+    try {
+      const ids = JSON.parse(safeGet('local', FOLDED_KEY) ?? '[]')
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read after mount, so server and first client render agree
+      if (Array.isArray(ids)) setFolded(new Set(ids.filter((n): n is number => typeof n === 'number')))
+    } catch { /* nothing folded */ }
+  }, [])
+  const fold = (id: number, on: boolean) => setFolded((f) => {
+    const next = new Set(f)
+    if (on) next.add(id)
+    else next.delete(id)
+    safeSet('local', FOLDED_KEY, JSON.stringify([...next]))
+    return next
+  })
+  /** Opened for a moment by a drag hovering over it, not by choice: folds again when the drag ends. */
+  const [sprung, setSprung] = useState<number | null>(null)
+  const spring = useRef<{ id: number; timer: ReturnType<typeof setTimeout> } | null>(null)
+  const springOpen = (id: number) => {
+    if (!folded.has(id) || sprung === id || spring.current?.id === id) return
+    if (spring.current) clearTimeout(spring.current.timer)
+    spring.current = { id, timer: setTimeout(() => { spring.current = null; setSprung(id) }, SPRING_MS) }
+  }
+  useEffect(() => {
+    const end = () => { if (spring.current) clearTimeout(spring.current.timer); spring.current = null; setSprung(null) }
+    window.addEventListener('dragend', end)
+    window.addEventListener('drop', end)
+    return () => { window.removeEventListener('dragend', end); window.removeEventListener('drop', end) }
+  }, [])
 
   const dropProps = (target: string) => ({
     onDragOver: (e: React.DragEvent) => {
@@ -409,14 +452,37 @@ export function Sidebar({
           {projects.filter((p) => !p.areaId || !areaIds.has(p.areaId)).map((p) => project(p))}
           {areas.map((a) => {
             const target = `area:${a.id}`
+            const inside = projects.filter((p) => p.areaId === a.id)
+            const closed = folded.has(a.id) && sprung !== a.id
+            // Folded, it still shows the project that is open, so you can see where you are.
+            const shown = closed ? inside.filter((p) => view === `project:${p.id}`) : inside
+            const base = dropProps(target)
+            const dnd = listDnd(a, base)
             return (
               <div key={a.id}>
-                <a href={`#${target}`} onClick={follow(target)} {...menuProps(a)} aria-current={view === target ? 'page' : undefined} className={rowClass(target, `font-bold mt-3 ${hintClass(a)}`)} {...dropProps(target)} {...listDnd(a, dropProps(target))}>
-                  <Square className="w-4 h-4 shrink-0 text-muted-foreground" />
-                  {nameOf(a, 'Untitled area')}
-                  {a.hideFromToday && <EyeOff aria-label="Hidden from Today" className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />}
-                </a>
-                {projects.filter((p) => p.areaId === a.id).map((p) => project(p, true))}
+                <div className="group/area relative mt-3">
+                  <a href={`#${target}`} onClick={follow(target)} {...menuProps(a)} aria-current={view === target ? 'page' : undefined} className={rowClass(target, `font-bold pr-9 max-md:pr-12 ${view === target || over === target ? '' : 'group-hover/area:bg-foreground/[0.04]'} ${hintClass(a)}`)} {...base} {...dnd}
+                    onDragOver={(e) => { springOpen(a.id); dnd.onDragOver(e) }}>
+                    <Square className="w-4 h-4 shrink-0 text-muted-foreground" />
+                    {nameOf(a, 'Untitled area')}
+                    {a.hideFromToday && <EyeOff aria-label="Hidden from Today" className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />}
+                    {closed && inside.length > 0 && <span className="text-[length:calc(12px*var(--ts))] font-normal tabular-nums text-muted-foreground">{inside.length}</span>}
+                  </a>
+                  {inside.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => fold(a.id, !folded.has(a.id))}
+                      aria-expanded={!closed}
+                      aria-label={`${closed ? 'Show' : 'Hide'} the projects in ${a.title || 'Untitled area'}`}
+                      title={closed ? 'Show projects' : 'Hide projects'}
+                      // The row's full height, with no box of its own: it sits on the row's hover and only darkens. Quiet until the row is hovered, unless folded.
+                      className={`absolute inset-y-0 right-0 grid place-items-center w-9 max-md:w-12 rounded-r-md outline-none text-muted-foreground hover:text-foreground focus-visible:opacity-100 focus-visible:text-foreground ${closed ? '' : 'md:opacity-0 md:group-hover/area:opacity-100'}`}
+                    >
+                      <ChevronRight className={`w-4 h-4 transition-transform duration-200 motion-reduce:transition-none ${closed ? '' : 'rotate-90'}`} />
+                    </button>
+                  )}
+                </div>
+                {shown.map((p) => project(p, true))}
               </div>
             )
           })}
@@ -544,6 +610,11 @@ export function Sidebar({
             <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); patchList(l.id, { hideFromToday: !l.hideFromToday }) }}>
               {l.hideFromToday ? <Eye className="h-[18px] w-[18px]" /> : <EyeOff className="h-[18px] w-[18px]" />}
               {l.hideFromToday ? 'Show on Today' : 'Hide from Today'}
+            </button>
+            {/* Project and area are one change apart: what happens to headings and an area's projects is in src/lib/list-convert.ts. */}
+            <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); const to = l.kind === 'area' ? 'project' : 'area'; convertList(l, to); if (view === target) onSelect(`${to}:${l.id}`) }}>
+              {l.kind === 'area' ? <Circle className="h-[18px] w-[18px]" /> : <Square className="h-[18px] w-[18px]" />}
+              {l.kind === 'area' ? 'Turn into a project' : 'Turn into an area'}
             </button>
             <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); patchList(l.id, { done: true }); if (view === target) onSelect('anytime') }}>
               <Check className="h-[18px] w-[18px]" />{l.kind === 'project' ? 'Complete project' : 'Complete area'}

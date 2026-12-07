@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { getDb } from '@/lib/db'
 import { edges, nodes } from '@/lib/db/schema'
 import type { Edge, NewEdge, NewNode, Node } from '@/lib/db/schema'
@@ -12,6 +12,8 @@ import type { Edge, NewEdge, NewNode, Node } from '@/lib/db/schema'
 
 export interface NodeFilter {
   type?: string
+  /** Only these types: for a hot path that must not read every learning record ever written. */
+  types?: string[]
 }
 
 export interface EdgeFilter {
@@ -23,6 +25,7 @@ export interface EdgeFilter {
 export async function getNodes(userId: number, filter?: NodeFilter): Promise<Node[]> {
   const conditions = [eq(nodes.userId, userId)]
   if (filter?.type) conditions.push(eq(nodes.type, filter.type))
+  if (filter?.types) conditions.push(inArray(nodes.type, filter.types))
   return getDb().select().from(nodes).where(and(...conditions)).all()
 }
 

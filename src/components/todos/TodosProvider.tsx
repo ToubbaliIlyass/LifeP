@@ -4,7 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { EventStatus } from '@/lib/event-status'
 import type { DayEvent, Todo, TodoList, TodosPayload } from '@/lib/todos'
 import { useUndo } from '@/components/undo/UndoProvider'
-import { toastDismiss, toastNote, toastReminder, toastUndo, type Tone } from '@/lib/toast'
+import { toastAsk, toastDismiss, toastNote, toastReminder, toastUndo, type Tone } from '@/lib/toast'
+import { lengthChoices, lengthText } from '@/lib/how-long'
 import { useDataChanged } from '@/lib/dataSignal'
 import { useLiveSync } from '@/lib/useLiveSync'
 import { todayStr } from '@/lib/date'
@@ -12,7 +13,6 @@ import { clockZone, wallNow } from '@/lib/wallclock'
 import { dayFacts } from '@/lib/tuck/mood'
 import { relDate, skipPreview } from '@/lib/todo-views'
 import { safeGet, safeSet } from '@/lib/storage'
-import { isRunning, pauseFocus, startFocus } from '@/lib/focus'
 import { parseEntry } from '@/lib/quick-entry'
 import { SAVE_FAILED, SAY, TICKED } from '@/lib/tuck/events'
 import { dueReminders, remindersIn, SNOOZES, snoozeUntil, type Reminder } from '@/lib/reminders'
@@ -35,8 +35,6 @@ interface TodosContextValue {
   /** Changes a to-do: on screen at once, written a moment later. */
   patch: (id: number, changes: Partial<Todo>) => void
   toggle: (todo: Todo) => void
-  /** Starts or pauses a to-do's focus timer. On screen at once; sent at once, and the server applies it to what it has stored. */
-  focusAction: (todo: Todo, action: 'start' | 'pause') => void
   /** Skips this time round of a repeating to-do; the series carries on. Undoable. */
   skip: (todo: Todo) => void
   /** Settles one day of an event: attended, cancelled or not gone to. Leaves the day's list; undoable. */
@@ -49,6 +47,8 @@ interface TodosContextValue {
   patchList: (id: number, changes: Partial<TodoList>) => void
   createList: (kind: ListKind, areaId: number | null) => Promise<number | null>
   removeList: (list: TodoList) => void
+  /** Turns a project into an area or an area into a project (src/lib/list-convert.ts), with Undo. */
+  convertList: (list: TodoList, to: ListKind) => void
   /** The to-do being dragged, so a row or the sidebar can take it — the first, when several are. */
   dragId: () => number | null
   /** Everything being dragged: a multi-selection moves together. */
@@ -103,6 +103,9 @@ const blank = (defaults: Partial<Todo>): Todo => ({
  * reload asked for in the meantime — the assistant added something, a day
  * was planned — waits until the writes have landed.
  */
+/** The day "how long did it take?" was last asked on this device: once a day at most. */
+const ASKED_KEY = 'acture-how-long-asked'
+
 export function TodosProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<TodosPayload | null>(null)
   const [draft, setDraft] = useState<Todo | null>(null)
@@ -252,20 +255,23 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     write(id, full)
   }, [write])
 
-  const focusAction = useCallback((todo: Todo, action: 'start' | 'pause') => {
-    if (todo.id === DRAFT_ID) return
-    const at = new Date().toISOString()
-    setData((d) => (d ? {
-      ...d,
-      todos: d.todos.map((t) => {
-        const s = t.sessions ?? []
-        if (t.id === todo.id) return { ...t, sessions: action === 'start' ? startFocus(s, at) : pauseFocus(s, at) }
-        // One at a time: starting one pauses the rest, here as on the server.
-        return action === 'start' && isRunning(s) ? { ...t, sessions: pauseFocus(s, at) } : t
-      }),
-    } : d))
-    // Not held back with the typing: a start must not be lost if the page closes straight after.
-    run(() => fetch(`/api/todos/${todo.id}`, { ...json('PATCH', { focusAction: action }), keepalive: true }), true)
+
+  /** "How long did that take?", just after it was ticked. An answer is kept; once answers agree, the next round plans with them. */
+  const askLength = useCallback((todo: Todo, undo: () => void) => {
+    safeSet('local', ASKED_KEY, todayStr())
+    const name = todo.title.trim() || 'New to-do'
+    const answer = (minutes: number) => run(async () => {
+      const res = await fetch(`/api/todos/${todo.id}/length`, json('POST', { minutes }))
+      const { learned } = ((await res.json().catch(() => ({}))) ?? {}) as { learned?: number | null }
+      if (learned) toastNote('Got it', `“${name}” gets ${lengthText(learned)} from now on.`, 'acture-how-long', 'success')
+    }, true)
+    toastAsk(
+      'acture-how-long',
+      'How long did it take?',
+      `“${name}”${todo.minutes ? `, planned for ${lengthText(todo.minutes)}` : ''}. So I can plan the next one right.`,
+      lengthChoices(todo.minutes).map((m) => ({ label: lengthText(m), run: () => { void answer(m) } })),
+      { label: 'Undo', run: undo },
+    )
   }, [run])
 
   const toggle = useCallback((todo: Todo) => {
@@ -298,8 +304,11 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
       }, true)
     }
 
-    // Tuck has a word for a to-do ticked off, and needs the lists as they were before it. The word carries the way back.
-    if (done && !todo.prayerKey) window.dispatchEvent(new CustomEvent(TICKED, { detail: { id: todo.id, undo } }))
+    // A repeating to-do whose real length is still to learn is asked about instead (src/lib/how-long.ts): on its own day,
+    // when memory is fresh, and once a day at most, so the asking stays rare.
+    const ask = done && !!todo.askLength && !todo.prayerKey && todo.when === todayStr() && safeGet('local', ASKED_KEY) !== todayStr()
+    // Otherwise Tuck has a word for a to-do ticked off, and needs the lists as they were before it. The word carries the way back.
+    if (done && !todo.prayerKey && !ask) window.dispatchEvent(new CustomEvent(TICKED, { detail: { id: todo.id, undo } }))
     set(done)
     run(async () => {
       const res = await send(done)
@@ -307,8 +316,9 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
       spawnedId = spawned?.id
       answered()
       record(`${done ? 'Completed' : 'Unticked'} “${todo.title || 'New to-do'}”`, undo)
+      if (ask && res.ok) askLength(todo, () => { void undo() })
     }, true)
-  }, [run, record])
+  }, [run, record, askLength])
 
   const resolveEvent = useCallback((event: DayEvent, status: EventStatus | null) => {
     const name = event.title.trim() || 'Event'
@@ -427,6 +437,8 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
         name: title, date: when ?? todayStr(), time: time ?? undefined, duration: minutes ?? 60,
         location: e?.location ?? d.location ?? '', frequency: repeats ?? 'once',
         daysOfWeek: e?.repeatDays ?? undefined, until: e?.until ?? undefined,
+        // Made inside a project or area (or named with "/list"): it belongs there.
+        listId: named?.id ?? d.listId ?? undefined,
       })), true)
       return
     }
@@ -480,6 +492,49 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     destroy(list.id, `Deleted “${name}”. Its to-dos were kept.`, { title: list.kind === 'area' ? 'Area deleted' : 'Project deleted', detail: `“${name}”. Its to-dos were kept.` })
   }, [destroy])
 
+  const convertList = useCallback((list: TodoList, to: ListKind) => {
+    if (list.kind === to || !data) return
+    const name = list.title || (list.kind === 'area' ? 'Untitled area' : 'Untitled project')
+    // What it was, for the way back: its headings and area, the projects that move out, the to-dos' headings.
+    const before = {
+      headings: list.headings,
+      areaId: list.areaId,
+      freed: to === 'project' ? data.lists.filter((l) => l.kind === 'project' && l.areaId === list.id).map((l) => l.id) : [],
+      headed: to === 'area' ? data.todos.filter((t) => t.listId === list.id && t.headingId).map((t) => ({ id: t.id, headingId: t.headingId })) : [],
+    }
+    const show = (kind: ListKind, restore: boolean) => setData((d) => (d ? {
+      ...d,
+      lists: d.lists.map((l) => {
+        if (l.id === list.id) return { ...l, kind, areaId: restore ? before.areaId : null, headings: kind === 'area' ? [] : restore ? before.headings : l.headings }
+        if (before.freed.includes(l.id)) return { ...l, areaId: restore ? list.id : null }
+        return l
+      }),
+      todos: d.todos.map((t) => {
+        const h = before.headed.find((x) => x.id === t.id)
+        return h ? { ...t, headingId: restore ? h.headingId : null } : t
+      }),
+    } : d))
+    const send = (kind: ListKind) => fetch(`/api/todos/${list.id}/convert`, json('POST', { to: kind }))
+    show(to, false)
+    run(() => send(to), true)
+    const undo = async () => {
+      show(list.kind, true)
+      await run(async () => {
+        await send(list.kind)
+        const back: Record<string, unknown> = {}
+        if (list.kind === 'project' && before.headings.length) back.headings = before.headings
+        if (list.kind === 'project' && before.areaId) back.areaId = before.areaId
+        if (Object.keys(back).length) await fetch(`/api/todos/${list.id}`, json('PATCH', back))
+        for (const id of before.freed) await fetch(`/api/todos/${id}`, json('PATCH', { areaId: list.id }))
+        for (const h of before.headed) await fetch(`/api/todos/${h.id}`, json('PATCH', { headingId: h.headingId }))
+      }, true)
+    }
+    const moved = before.freed.length
+    const detail = `“${name}”.${moved ? ` Its ${moved === 1 ? 'project is' : `${moved} projects are`} on their own now.` : ''}`
+    toastUndo(to === 'area' ? 'Now an area' : 'Now a project', detail, () => { void undo() }, 'acture-list')
+    record(`Turned “${name}” into ${to === 'area' ? 'an area' : 'a project'}`, undo)
+  }, [data, run, record])
+
   /** Puts a reminder off: it comes back at the moment chosen, from now. */
   const snooze = useCallback((r: Reminder, minutes: number | null) => {
     const until = snoozeUntil(momentNow(), minutes)
@@ -506,10 +561,10 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     todos: draft ? [draft, ...(data?.todos ?? [])] : data?.todos ?? [],
     lists: data?.lists ?? [],
     events: data?.events ?? [],
-    patch, toggle, focusAction, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList,
+    patch, toggle, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList, convertList,
     dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, requestOpen, takeOpenRequest, reload: load,
     saving, down, archived: data?.archived ?? 0,
-  }), [data, draft, saving, down, patch, toggle, focusAction, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList,
+  }), [data, draft, saving, down, patch, toggle, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList, convertList,
     dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, requestOpen, takeOpenRequest, load])
 
   return (

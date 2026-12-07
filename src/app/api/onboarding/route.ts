@@ -2,7 +2,7 @@ import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
 import { createNode, createEdge, getNodeById } from '@/lib/graph/queries'
 import { readSettings, writeSettings } from '@/lib/settings'
 import { saveRule } from '@/lib/availability'
-import { isDueOn, nextDueDate, todayStr } from '@/lib/date'
+import { isDueOn, nextDueDate } from '@/lib/date'
 import { hiddenTypes } from '@/lib/modules'
 import { clockIn, zoneFor } from '@/lib/clock'
 import { createStarterProject } from '@/lib/starter'
@@ -70,6 +70,8 @@ export async function POST(request: Request) {
   // Settings first: what follows is filtered by the modules chosen here, so a
   // stray routine from a section they turned off cannot slip in behind it.
   const settings = await readSettings(user.id)
+  // The user's day, not the server's (UTC): everything set up here starts on it.
+  const today = clockIn(zoneFor(request.headers.get('x-time-zone'), settings.timeZone, settings.timeZoneOverride)).date
   await writeSettings(user.id, {
     ...(body.modules ? { modules: { ...settings.modules, ...body.modules } } : {}),
     onboarding: { completed: true, completedAt: new Date().toISOString() },
@@ -133,7 +135,7 @@ export async function POST(request: Request) {
 
     const event = await createNode(user.id, 'Event', {
       name: c.name.trim(),
-      date: todayStr(),
+      date: today,
       time: c.time,
       duration: typeof c.duration === 'number' && c.duration > 0 ? c.duration : 60,
       frequency,
@@ -153,7 +155,6 @@ export async function POST(request: Request) {
     const frequency = FREQUENCIES.includes(h.frequency ?? '') ? h.frequency! : 'daily'
     const daysOfWeek = h.daysOfWeek?.length ? h.daysOfWeek : null
     // A to-do that comes back: on today if it is due today, else its next day.
-    const today = todayStr()
     const dueDate = isDueOn(frequency, daysOfWeek, new Date(today + 'T00:00:00').getDay()) ? today : nextDueDate(today, frequency, daysOfWeek)
     const node = await createNode(user.id, 'Task', {
       name: h.name.trim(),
@@ -227,7 +228,6 @@ export async function POST(request: Request) {
   }
 
   // Setup done or skipped, the account is never empty: the first project teaches the app by being used.
-  const today = clockIn(zoneFor(request.headers.get('x-time-zone'), settings.timeZone, settings.timeZoneOverride)).date
   const starter = await createStarterProject(user.id, today)
 
   return Response.json({ ok: true, created, starter, hiddenTypes: [...off] })

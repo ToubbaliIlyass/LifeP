@@ -8,6 +8,7 @@
  * only draws what this decides.
  */
 import type { CSSProperties, ReactNode } from 'react'
+import { ActureMark, GLOW, INK } from '@/components/ui/acture-mark'
 
 // ── What is said in the story ─────────────────────────────────────────
 export const SAID = 'lab report due thursday, call the bank at 1, pick up printer ink, and remind me to call mom tonight'
@@ -27,7 +28,6 @@ const P: Record<string, Shape[]> = {
   plus: [['path', { d: 'M5 12h14M12 5v14' }]],
   sparkles: [['path', { d: 'M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z' }], ['path', { d: 'M20 3v4M22 5h-4M4 17v2M5 18H3' }]],
   moon: [['path', { d: 'M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z' }]],
-  flame: [['path', { d: 'M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z' }]],
   flag: [['path', { d: 'M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7' }]],
   repeat: [['path', { d: 'm17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3' }]],
   notes: [['path', { d: 'M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z' }], ['path', { d: 'M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8' }]],
@@ -57,15 +57,11 @@ export function Ring({ v, size, color }: { v: number; size: number; color: strin
   )
 }
 
-/** The Acture mark on its tile. */
+/** The Acture mark on its Ink tile, in Glow: the app icon. Below 32px the A fills more of the tile, so its steps still show. */
 export function Mark({ size }: { size: number }) {
   return (
-    <span style={{ display: 'inline-grid', placeItems: 'center', width: size, height: size, borderRadius: '28%', background: '#141413', flex: 'none' }} aria-hidden>
-      <svg width={size * 0.66} height={size * 0.66} viewBox="0 0 32 32" fill="none" strokeWidth={3.2} strokeLinecap="round" strokeLinejoin="round">
-        <path d="M5 14.5v3" stroke="#F5A524" />
-        <path d="M9.5 11.5v9" stroke="#F5A524" />
-        <path d="M14 16.5l4 4L27.5 10" stroke="#fff" />
-      </svg>
+    <span style={{ display: 'inline-grid', placeItems: 'center', width: size, height: size, borderRadius: '28%', background: INK, color: GLOW, flex: 'none' }} aria-hidden>
+      <ActureMark title="" className={`block ${size < 32 ? 'w-[80%] h-[80%]' : 'w-[64%] h-[64%]'}`} />
     </span>
   )
 }
@@ -111,7 +107,8 @@ export const FAQ = [
   { q: 'Where does my stuff go?', a: 'Your lists live in Acture’s own database. What you say or attach is sent to an AI model to be read, and that is all it is used for.' },
   { q: 'Will it buzz my phone?', a: 'If you want it to. Turn notifications on in Settings and reminders reach that device even with Acture closed. On an iPhone, add Acture to the Home Screen first. Without it, reminders show while Acture is open.' },
   { q: 'Is there an app?', a: 'Yes, and it is the same Acture. Install it from Chrome, on a computer or an Android phone: its own icon and window, straight to your lists. No store, and it keeps itself up to date.' },
-  { q: 'Is it a game now?', a: 'No. Tuck is the only reward: a small mole who notices what you finish. You can name who you’re becoming, and every to-do you finish counts as a vote for them. No points to lose, nobody to beat, and a missed day takes nothing away.' },
+  { q: 'Can Claude use it?', a: 'Yes. In Settings, Connect an AI gives you a token for Claude Code or Claude Desktop. Then Claude can read your lists and set things up for you: “make a project for my thesis with what it takes”.' },
+  { q: 'Is it a game?', a: 'No. Tuck is the only reward: a small mole who notices what you finish. No points, no streaks to lose, nobody to beat.' },
   { q: 'Who can use it?', a: 'Right now it is a private instance: you sign in with a Google account that has been let in. It is free while it is being built.' },
 ]
 
@@ -120,9 +117,9 @@ export const CHAPTERS = [
   { k: '01 · Capture', l: 'Say it', h: 'Say it.', p: 'Tap Tell Tuck and talk, the way you’d tell a friend. It turns your voice into to-dos.' },
   { k: '02 · Capture', l: 'Show it', h: 'Or show it.', p: 'A photo of the whiteboard, a timetable, a screenshot of a message. It pulls out what needs doing.' },
   { k: '03 · Plan', l: 'It finds the time', h: 'It finds the time.', p: 'Plan my day gives everything left a time, around your classes, shifts and prayers. A time you set yourself never moves.' },
-  { k: '04 · Learn', l: 'It learns', h: 'It learns your real day.', p: 'Planned the gym for 7:00, went at seven in the evening, every time? It noticed. Tomorrow’s plan follows you.' },
+  { k: '04 · Learn', l: 'It learns', h: 'It learns your real day.', p: 'Planned the gym for 7:00, went at seven in the evening, every time? It noticed. And when a repeating to-do takes longer than planned, it asks once, and plans the real length next time.' },
   { k: '05 · Evening', l: 'The check-in', h: 'Once a day, it asks how it went.', p: 'Two minutes of talking teaches it more than a week of clicks.' },
-  { k: '06 · The list', l: 'The list', h: 'Still a really good list.', p: 'Projects with headings, habits with streaks, deadlines apart from the day. Keyboard-first, or just start typing.' },
+  { k: '06 · The list', l: 'The list', h: 'Still a really good list.', p: 'Areas and projects with headings, to-dos that repeat, deadlines apart from the day. Keyboard-first, or just start typing.' },
   { k: '07 · Yours', l: 'Make it yours', h: 'Nine palettes. Light or dark.', p: 'And the five prayers on Today, if you want them, worked out on your device from where you are.' },
   { k: '08 · Everywhere', l: 'Every device', h: 'Install it from Chrome.', p: 'On your computer or your Android phone. Its own icon, its own window, always up to date.', devices: true },
 ] as const
@@ -188,7 +185,7 @@ export function frame(W: number, VH: number, sp: number, introT: number, heroH: 
   const A = POSES[c], B = POSES[Math.min(NCH - 1, c + 1)], k = c < NCH - 1 ? ease(seg(0.7, 1)) : 0
   const Pz = Object.fromEntries((Object.keys(A) as (keyof Pose)[]).map((key) => [key, lerp(A[key], B[key], k)])) as unknown as Pose
   // The end: the icon grows until its dark tile is the whole screen, and the
-  // mark on it fades — the dark the next story (WhyStory) starts on.
+  // mark on it fades — the dark the closing screen (StoryLanding's Closing) sits on.
   const grow = c === NCH - 1 ? ease(seg(0.2, 0.8)) : 0
   if (grow > 0) {
     Pz.cx = lerp(Pz.cx, W / 2, grow); Pz.cy = lerp(Pz.cy, VH / 2, grow)
@@ -235,9 +232,6 @@ export function frame(W: number, VH: number, sp: number, introT: number, heroH: 
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}><Icon n="checks" size={13} />1/3</span>
     </span>
   )
-  const flame = (col: string) => (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, fontSize: 11.5, color: col }}><Icon n="flame" size={13} color={col} />12</span>
-  )
   const rows: Row[] = [
     { key: 'hana', t: 'Reply to Hana', show: true, hl: false, done: true, chip: '', planned: false },
     { key: 'ml', t: 'Review ML notes', show: true, tag: 'school', post: notesPost(th.mute), chip: walk ? 'Tomorrow' : pML ? '09:30' : '', planned: true, hl: c === 5 && walk, done: false },
@@ -247,7 +241,7 @@ export function frame(W: number, VH: number, sp: number, introT: number, heroH: 
     { key: 'lab', t: 'Lab report', show: R1, hl: c === 1 && R1, chip: pLab ? '16:00' : '', planned: true, due: 'Thu', done: false },
     { key: 'asr', t: 'Asr', show: true, hl: false, chip: '16:40', planned: false, done: false },
     { key: 'flights', t: 'Book flights', show: R2, hl: c === 2 && R2, chip: pFl ? '17:00' : '', planned: true, done: false },
-    { key: 'gym', t: 'Gym', show: gymShow, chip: gymLearned ? '19:15' : '07:00', planned: true, hl: c === 4 && gymLearned, post: flame(dark ? '#fbbf24' : '#d97706'), done: false },
+    { key: 'gym', t: 'Gym', show: gymShow, chip: gymLearned ? '19:15' : '07:00', planned: true, hl: c === 4 && gymLearned, post: <Icon n="repeat" size={13} color={th.mute} />, done: false },
     { key: 'walk', t: 'Walk', show: walk, done: true, hl: c === 5 && walk, chip: '', planned: false },
   ]
   // In the intro, the rows arrive one after another.

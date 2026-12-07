@@ -1,7 +1,7 @@
 import { eventOccursOn } from '@/lib/date'
 import { statusOn } from '@/lib/event-status'
 import { blockOccursOn } from '@/lib/sessions'
-import { toMinutes, DEFAULT_TASK_MINUTES } from '@/lib/schedule'
+import { toMinutes, minutesToTime, DEFAULT_TASK_MINUTES } from '@/lib/schedule'
 import type { Node, Edge } from '@/lib/db/schema'
 
 /** One of the five, already placed on the clock. See src/lib/prayer-times.ts. */
@@ -46,11 +46,6 @@ export interface NowItem {
 import { PRAYER_MINUTES, prayerKeyOf } from '@/lib/prayers'
 /** Only so each slot has a stable id within its kind. */
 const PRAYER_ORDER = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha']
-
-function minutesToTime(total: number): string {
-  const wrapped = ((total % 1440) + 1440) % 1440
-  return `${String(Math.floor(wrapped / 60)).padStart(2, '0')}:${String(wrapped % 60).padStart(2, '0')}`
-}
 
 /**
  * Merges everything happening today into one ordered sequence.
@@ -283,32 +278,4 @@ export interface UpcomingTask {
   name: string
   dueDate: string
   priority: string | null
-}
-
-/**
- * What is coming, so today can be spent on it before it is due.
- *
- * Today's own and overdue tasks are already in the queue; this is the
- * stretch after, which the page used to say nothing about until the morning
- * each one fell due.
- */
-export function buildUpcomingTasks({ date, until, tasks }: {
-  date: string
-  /** Last day included, YYYY-MM-DD. */
-  until: string
-  tasks: Node[]
-}): UpcomingTask[] {
-  return tasks
-    .flatMap((task) => {
-      const p = task.properties as Record<string, unknown>
-      const dueDate = typeof p.dueDate === 'string' ? p.dueDate : null
-      if (prayerKeyOf(p) || p.status === 'done' || !dueDate || dueDate <= date || dueDate > until) return []
-      return [{
-        id: task.id,
-        name: typeof p.name === 'string' ? p.name : typeof p.title === 'string' ? p.title : `Task #${task.id}`,
-        dueDate,
-        priority: typeof p.priority === 'string' ? p.priority : null,
-      }]
-    })
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
 }

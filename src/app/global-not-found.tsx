@@ -1,5 +1,6 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- served outside the router: plain links are what work here */
 import type { Metadata } from 'next'
+import { MARK_PATH, WORDMARK_A, WORDMARK_CTURE, WORDMARK_VIEWBOX } from '@/components/ui/acture-mark'
 
 /*
  * With two roots — the site and the app, app/(site) and app/(app) — there is
@@ -46,11 +47,8 @@ body {
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
 }
 a { color: inherit; text-decoration: none; }
-.logo {
-  display: inline-grid; place-items: center; width: 24px; height: 24px;
-  border-radius: 28%; background: #141413;
-}
-.logo svg { width: 66%; height: 66%; }
+.logo { display: inline-flex; color: var(--fg); }
+.logo svg { display: block; height: 20px; width: auto; }
 
 nav { position: fixed; inset: 0 0 auto 0; display: flex; justify-content: center; padding: 0 16px; z-index: 10; }
 .bar {
@@ -99,17 +97,16 @@ p { margin: 16px 0 0; max-width: 440px; font-size: 16px; line-height: 1.5; color
 .ways a:hover { color: var(--fg); background: color-mix(in oklab, var(--fg) 5%, transparent); }
 .ways a.cta { background: var(--fg); color: var(--bg); font-weight: 600; }
 .ways a.cta:hover { transform: translateY(-1px); opacity: .9; }
-a:focus-visible { outline: 2px solid #f5a524; outline-offset: 2px; }
+a:focus-visible { outline: 2px solid #f9a620; outline-offset: 2px; }
 `
 
-/* The mark (src/components/ui/acture-mark.tsx), inline: a voice becoming a tick. */
+/* The wordmark (src/components/ui/acture-mark.tsx): the Stepped A and "cture", outlined, in the page's ink. */
 function Logo() {
   return (
     <span className="logo" aria-hidden>
-      <svg viewBox="0 0 32 32" fill="none" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M5 14.5v3" stroke="#F5A524" />
-        <path d="M9.5 11.5v9" stroke="#F5A524" />
-        <path d="M14 16.5l4 4L27.5 10" stroke="#fff" />
+      <svg viewBox={WORDMARK_VIEWBOX}>
+        <path fill="currentColor" fillRule="evenodd" transform={WORDMARK_A} d={MARK_PATH} />
+        <path fill="currentColor" d={WORDMARK_CTURE} />
       </svg>
     </span>
   )
@@ -125,7 +122,7 @@ export default function GlobalNotFound() {
         {/* The site's own bar: the name, and the way into the app. */}
         <nav aria-label="Main">
           <div className="bar">
-            <a href="/" className="brand"><Logo />Acture</a>
+            <a href="/" className="brand" aria-label="Acture"><Logo /></a>
             <a href="/app" className="open">Open Acture →</a>
           </div>
         </nav>

@@ -1,7 +1,6 @@
 import { tool } from 'ai'
 import { z } from 'zod'
 import type { CurrentUser } from '@/lib/auth/getCurrentUser'
-import { createIdentity } from '@/lib/identity-write'
 import { AreasInputSchema, compileAreas, compilePlan, critiquePlan, PlanInputSchema } from '@/lib/plan-compile'
 import { compileReorganise, ReorganiseInputSchema } from '@/lib/reorganise'
 import { organisationSnapshot } from '@/lib/reorganise-data'
@@ -450,22 +449,6 @@ export function buildTools(
             planned: r.placements.map((p) => ({ start: p.startTime, end: p.endTime, what: p.name, kind: p.kind, why: p.reason })),
             noRoomFor: r.unplaced.map((u) => ({ what: u.name, why: u.reason })),
           }
-        },
-      }),
-
-      addIdentity: tool({
-        description:
-          'Add who the user is becoming, when they say it: "I want to be a runner", "I\'m trying to become someone who writes", "I want to be more present". One entry per person, short, finishing "I\'m becoming …" ("a runner", "someone who writes", "calm"); a goal like "run a marathon" becomes the person it makes ("a runner"). Immediate: it is gentle and one tap to forget. It looks through their areas, projects, to-dos and tags and fills in what counts toward each; the result says which, so mention them in one short sentence. Not for tasks or plans.',
-        inputSchema: z.object({
-          names: z.array(z.string().min(2).max(80)).min(1).max(5).describe('The identities, lower case, each finishing "I\'m becoming …"'),
-        }),
-        execute: async ({ names }) => {
-          const added: { name: string; counts: string[]; already?: boolean }[] = []
-          for (const name of names) {
-            const r = await createIdentity(user.id, name, { listIds: [], itemIds: [], tags: [] }, { auto: true })
-            added.push({ name: r.identity.name, counts: r.sources.map((x) => x.label), ...(r.created ? {} : { already: true }) })
-          }
-          return { added }
         },
       }),
 
