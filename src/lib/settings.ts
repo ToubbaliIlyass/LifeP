@@ -131,6 +131,16 @@ export interface Settings {
   simple: boolean
   /** Who Tuck is talking to: what to call them, a line about them, and how Tuck should sound. */
   profile: { name: string; about: string; tone: 'gentle' | 'direct' | 'playful' }
+  /**
+   * The automatic reminders (src/lib/reminders.ts, reminderPrefs): each null
+   * when off. Flat, not one object, because settings merge one level deep.
+   */
+  remindDoDateAt: string | null
+  remindDeadlineDays: number | null
+  remindDeadlineAt: string
+  remindSummaryAt: string | null
+  /** The day the morning summary was last pushed, so the every-minute job sends it once. */
+  remindSummarySentOn: string | null
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -154,6 +164,11 @@ export const DEFAULT_SETTINGS: Settings = {
   timeZoneOverride: null,
   simple: true,
   profile: { name: '', about: '', tone: 'gentle' },
+  remindDoDateAt: '09:00',
+  remindDeadlineDays: 1,
+  remindDeadlineAt: '09:00',
+  remindSummaryAt: '08:00',
+  remindSummarySentOn: null,
 }
 
 async function settingsNode(userId: number) {

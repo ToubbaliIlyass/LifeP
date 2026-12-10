@@ -456,7 +456,7 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
       )}
 
       {/* Where the day is, in words: the time, what is on, what is next. A tap brings the hours back to now. */}
-      {now !== null && (
+      {now !== null && (current || next) && (
         <button
           type="button"
           onClick={toNow}

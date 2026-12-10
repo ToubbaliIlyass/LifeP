@@ -5,7 +5,7 @@ import { Tuck } from '@/components/ui/Tuck'
 import { startListening, startTyping } from '@/components/today/TodayAssistant'
 import { useTodos } from '@/components/todos/TodosProvider'
 import { localDateStr } from '@/lib/date'
-import { BTN_PRIMARY, BTN_GHOST } from '@/components/ui/buttons'
+import { BTN_GHOST } from '@/components/ui/buttons'
 
 /** What the assistant asks; it is also what is shown while it listens. */
 const QUESTION = 'How did today go? What got done, when, and what didn’t?'
@@ -35,8 +35,8 @@ export function CheckIn({ date, onAway }: { date: string; onAway: () => void }) 
         {doneToday > 0 && <p className="text-[length:calc(13.5px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] max-md:col-span-3 text-foreground/85">You finished <b className="font-semibold">{doneToday}</b> thing{doneToday === 1 ? '' : 's'} today. That counts.</p>}
         <p className="text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] max-md:col-span-3 text-foreground/70">Tell Tuck what you got done and when. It learns your days from this, and plans tomorrow better.</p>
         <div className="flex flex-wrap gap-1.5 mt-2 max-md:col-span-3 max-md:flex-nowrap max-md:gap-2 max-md:mt-0">
-          <button onClick={() => { close(); startListening(QUESTION) }} className={`${BTN_PRIMARY} max-md:flex-1`}>
-            <Mic className="w-3.5 h-3.5" /> Tell Tuck
+          <button onClick={() => { close(); startListening(QUESTION) }} className={`${BTN_GHOST} max-md:flex-1`}>
+            <Mic className="w-3.5 h-3.5" /> Say it
           </button>
           <button onClick={() => { close(); startTyping(QUESTION) }} className={`${BTN_GHOST} max-md:flex-1`}>
             <Keyboard className="w-3.5 h-3.5" /> Type it

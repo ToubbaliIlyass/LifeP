@@ -14,9 +14,13 @@ export type PopKind = 'when' | 'time' | 'deadline' | 'move' | 'repeat' | 'remind
 
 /** What a to-do's reminder says on its button and in its row: "17:00", "10 min before", "Fri 09:00". */
 export function reminderLabel(t: Pick<Todo, 'reminder' | 'remindBefore' | 'remindAt' | 'time'>, today: string): string | null {
-  if (t.remindBefore) return `${lead(t.remindBefore).replace(/minutes?/, 'min')} before`
-  if (t.remindAt) return `${relDate(t.remindAt.slice(0, 10), today)} ${t.remindAt.slice(11)}`
-  if (t.reminder) return t.reminder
+  const leads = t.remindBefore ?? []
+  const all = [
+    t.reminder,
+    ...leads.map((m) => `${lead(m).replace(/minutes?/, 'min')} before`),
+    t.remindAt && `${relDate(t.remindAt.slice(0, 10), today)} ${t.remindAt.slice(11)}`,
+  ].filter((x): x is string => !!x)
+  if (all.length) return all.length > 1 ? `${all[all.length - 1]} +${all.length - 1}` : all[0]
   return null
 }
 

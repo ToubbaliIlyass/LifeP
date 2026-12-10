@@ -15,7 +15,7 @@ import { relDate, skipPreview } from '@/lib/todo-views'
 import { safeGet, safeSet } from '@/lib/storage'
 import { parseEntry } from '@/lib/quick-entry'
 import { SAVE_FAILED, SAY, TICKED } from '@/lib/tuck/events'
-import { dueReminders, remindersIn, SNOOZES, snoozeUntil, type Reminder } from '@/lib/reminders'
+import { dueReminders, remindersIn, shift, SNOOZES, snoozeUntil, type Reminder, type ReminderPrefs } from '@/lib/reminders'
 import { momentNow, pushIsOn, systemNotification } from '@/lib/push'
 
 /** The to-do being typed, before it has a row of its own. */
@@ -149,16 +149,21 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { todosRef.current = data?.todos ?? [] }, [data])
   const eventsRef = useRef<DayEvent[]>([])
   useEffect(() => { eventsRef.current = data?.events ?? [] }, [data])
+  const prefsRef = useRef<ReminderPrefs | undefined>(undefined)
+  useEffect(() => { prefsRef.current = data?.reminderPrefs }, [data])
+  const listsRef = useRef<TodoList[]>([])
+  useEffect(() => { listsRef.current = data?.lists ?? [] }, [data])
   const draftRef = useRef<Todo | null>(null)
   useEffect(() => { draftRef.current = draft }, [draft])
   useEffect(() => {
     const check = () => {
       const now = momentNow()
-      const all = remindersIn({ todos: todosRef.current, events: eventsRef.current })
+      const all = remindersIn({ todos: todosRef.current, events: eventsRef.current, lists: listsRef.current, date: now.slice(0, 10), prefs: prefsRef.current })
       const shown = (r: Reminder) => !!safeGet('local', `acture-reminded:${r.key}`)
-      // Anything from earlier today counts: a missed reminder still says so.
+      // Anything set by hand from earlier today counts: a missed reminder still says so.
+      // An automatic one only near its moment, or opening the app at night would ring the whole day at once.
       const due = dueReminders(all, now, new Set(all.filter(shown).map((r) => r.key)), 24 * 60)
-        .filter((r) => r.at.slice(0, 10) === now.slice(0, 10))
+        .filter((r) => r.at.slice(0, 10) === now.slice(0, 10) && (!r.auto || r.kind === 'summary' || r.at > shift(now, -15)))
       for (const r of due) {
         safeSet('local', `acture-reminded:${r.key}`, '1')
         remindRef.current(r)
@@ -548,6 +553,8 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
       const todo = r.kind === 'todo' ? todosRef.current.find((t) => t.id === r.id) : undefined
       const today = data?.date ?? todayStr()
       const actions: { label: string; primary?: boolean; run: () => void }[] = []
+      // The morning summary is a line to read, with nothing to tick or put off.
+      if (r.kind === 'summary') { toastReminder(`reminder-${r.key}`, r.title, r.body, actions); return }
       if (todo && !todo.done) actions.push({ label: 'Done', primary: true, run: () => toggle(todo) })
       if (todo && skipPreview(todo, today).ok) actions.push({ label: 'Skip today', run: () => skip(todo) })
       for (const sn of SNOOZES) actions.push({ label: sn.minutes === null ? sn.label : `Snooze ${sn.label}`, run: () => snooze(r, sn.minutes) })

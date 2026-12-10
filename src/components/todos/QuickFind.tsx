@@ -1,12 +1,12 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Search, Square, Tag } from 'lucide-react'
+import { Check, Search, Tag } from 'lucide-react'
 import { Tuck } from '@/components/ui/Tuck'
 import type { Todo } from '@/lib/todos'
 import { STANDARD_VIEWS, inInbox, isSomeday, isToday, isUpcoming, progress } from '@/lib/todo-views'
 import { useTodos } from './TodosProvider'
-import { ProgressRing, VIEW_META } from './parts'
+import { AreaIcon, ProgressRing, VIEW_META } from './parts'
 
 type Hit =
   | { kind: 'view'; key: string; label: string; icon: React.ReactNode; go: string }
@@ -64,7 +64,7 @@ export function QuickFind({ initial, onClose, onNavigate }: {
         if (l.done || !has(l.title)) continue
         out.push({
           kind: 'view', key: `l${l.id}`, label: l.title, go: `${l.kind}:${l.id}`,
-          icon: l.kind === 'project' ? <ProgressRing value={progress(l, todos)} size={15} className="text-muted-foreground" /> : <Square className="w-4 h-4 text-muted-foreground" />,
+          icon: l.kind === 'project' ? <ProgressRing value={progress(l, todos)} size={15} className="text-muted-foreground" /> : <AreaIcon area={l} />,
         })
       }
     }
