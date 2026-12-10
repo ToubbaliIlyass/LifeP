@@ -9,6 +9,7 @@ import { clockFor } from '@/lib/clock-server'
 import { recurrenceFor } from '@/lib/todos'
 import { setTaskStatus } from '@/lib/tasks'
 import { moveTaskTime, setTaskTime } from '@/lib/task-time'
+import { isAreaColor, isAreaIcon } from '@/lib/area-style'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 /** A date, null to clear it, or undefined when the field was not sent or is not one. */
@@ -78,6 +79,9 @@ export async function PATCH(
     if (deadline !== undefined) put(props, node.type === 'Goal' ? 'targetDate' : 'dueDate', deadline)
     // Kept off Today: the list's own to-dos still show when it is opened.
     if (typeof body.hideFromToday === 'boolean') put(props, 'hideFromToday', body.hideFromToday)
+    // An area's icon and colour: one of the fixed set, or null for the default.
+    if (body.icon === null || isAreaIcon(body.icon)) put(props, 'icon', body.icon)
+    if (body.color === null || isAreaColor(body.color)) put(props, 'color', body.color)
     if (typeof body.done === 'boolean') {
       props.status = body.done ? 'completed' : 'active'
       put(props, 'completedAt', body.done ? new Date().toISOString() : null)

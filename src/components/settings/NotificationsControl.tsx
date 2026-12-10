@@ -11,7 +11,7 @@ const BUTTON = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bo
 /** What each state means, in a line. */
 const SAYS: Record<PushState, string> = {
   on: 'Arrive even when Acture is closed.',
-  off: 'Only when something is due.',
+  off: 'Turn on to get reminders when Acture is closed, too.',
   blocked: 'Blocked. Allow notifications for this site in your browser.',
   'needs-install': 'On iPhone: Share → Add to Home Screen, then open it from there.',
   unsupported: 'Not supported here. They still show while Acture is open.',

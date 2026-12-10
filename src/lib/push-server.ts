@@ -3,10 +3,10 @@ import { and, eq } from 'drizzle-orm'
 import { db } from '@/lib/db'
 import { nodes, users } from '@/lib/db/schema'
 import { createNode, deleteNode, getEdges, getNodes, updateNode } from '@/lib/graph/queries'
-import { readSettings } from '@/lib/settings'
+import { readSettings, writeSettings } from '@/lib/settings'
 import { momentIn, zoneFor } from '@/lib/clock'
 import { buildTodos, TODO_TYPES } from '@/lib/todos'
-import { dueReminders, markSent, remindersIn, sentOn, type Reminder } from '@/lib/reminders'
+import { dueReminders, markSent, reminderPrefs, remindersIn, sentOn, type Reminder } from '@/lib/reminders'
 
 /**
  * Reminders that arrive with Acture closed.
@@ -83,6 +83,8 @@ export async function sendToUser(userId: number, payload: PushPayload): Promise<
 }
 
 function payloadFor(r: Reminder): PushPayload {
+  // A summary is about no one item: no kind, so the notification carries no Done or Snooze (public/sw.js).
+  if (r.kind === 'summary') return { title: r.title, body: r.body, tag: r.key, url: '/app' }
   return { title: r.title, body: r.body, tag: r.key, url: '/app', kind: r.kind, id: r.id, itemType: r.itemType }
 }
 
@@ -93,11 +95,16 @@ export async function dispatchFor(userId: number): Promise<number> {
   const zone = zoneFor(null, settings.timeZone, settings.timeZoneOverride)
   const now = momentIn(zone)
   const edges = await getEdges(userId)
-  const payload = buildTodos({ date: now.slice(0, 10), nodes: all, edges })
+  const date = now.slice(0, 10)
+  const payload = buildTodos({ date, nodes: all, edges })
   const byId = new Map(all.map((n) => [n.id, n]))
   const sent = new Set(all.flatMap((n) => sentOn(n.properties as Record<string, unknown>)))
-  const due = dueReminders(remindersIn(payload), now, sent)
+  // The summary belongs to no node, so its "sent" is kept in settings.
+  if (settings.remindSummarySentOn === date) sent.add(`summary:${date}`)
+  const prefs = reminderPrefs(settings as unknown as Record<string, unknown>)
+  const due = dueReminders(remindersIn({ ...payload, date, prefs }), now, sent)
   if (due.length === 0) return 0
+  if (due.some((r) => r.kind === 'summary')) await writeSettings(userId, { remindSummarySentOn: date })
 
   // Written down first: two runs that overlap send it once, not twice.
   const keysByNode = new Map<number, string[]>()

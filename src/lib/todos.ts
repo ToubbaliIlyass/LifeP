@@ -6,6 +6,7 @@ import { statusOn, type EventStatus } from '@/lib/event-status'
 import { displayName } from '@/lib/graph/naming'
 import { minutesToTime, toMinutes } from '@/lib/schedule'
 import { doneDatesOf, prayerKeyOf, type PrayerTime } from '@/lib/prayers'
+import { leadsOf, type ReminderPrefs } from '@/lib/reminders'
 
 /**
  * Everything is something to be done.
@@ -68,8 +69,10 @@ export interface Todo {
   repeatDays: number[] | null
   /** HH:MM on its day, to be reminded at. */
   reminder: string | null
-  /** Minutes before its time on its day — "10 minutes before". See src/lib/reminders.ts. */
-  remindBefore?: number | null
+  /** Minutes before its time on its day — "10 minutes before", as many as are set. See src/lib/reminders.ts. */
+  remindBefore?: number[]
+  /** Kept out of the automatic reminders from Settings. */
+  noAutoRemind?: boolean
   /** A moment on any day, YYYY-MM-DDTHH:MM in the user's zone. */
   remindAt?: string | null
   /** Snoozed: reminds again at this moment, YYYY-MM-DDTHH:MM. */
@@ -106,6 +109,9 @@ export interface TodoList {
   deadline: string | null
   /** Kept off Today: what is in it shows when the list is opened, and stays out of the day. An area hides its projects too. */
   hideFromToday: boolean
+  /** An area's icon and colour, picked from its menu (src/lib/area-style.ts); unset, it is drawn with defaults. */
+  icon?: string | null
+  color?: string | null
   done: boolean
   doneAt: string | null
   order: number
@@ -146,6 +152,8 @@ export interface TodosPayload {
   events: DayEvent[]
   /** How many finished things are in the Logbook's archive: left out of the lists above, loaded on demand (src/lib/archive.ts). */
   archived?: number
+  /** The automatic reminders, from Settings, so the app rings what the server pushes. */
+  reminderPrefs?: ReminderPrefs
 }
 
 /** Finished to-dos kept for the Logbook; older ones stay in the database. */
@@ -162,9 +170,10 @@ const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
 export function reminderFields(p: Record<string, unknown>) {
   return {
     reminder: HHMM.test(String(p.reminder ?? '')) ? String(p.reminder) : null,
-    remindBefore: typeof p.remindBefore === 'number' && p.remindBefore > 0 && p.remindBefore <= 7 * 24 * 60 ? Math.round(p.remindBefore) : null,
+    remindBefore: leadsOf(p.remindBefore),
     remindAt: MOMENT.test(String(p.remindAt ?? '')) ? String(p.remindAt) : null,
     snoozedUntil: MOMENT.test(String(p.snoozedUntil ?? '')) ? String(p.snoozedUntil) : null,
+    ...(p.noAutoRemind === true ? { noAutoRemind: true } : {}),
   }
 }
 
@@ -267,6 +276,8 @@ export function buildTodos({
         areaId,
         deadline: str(kind === 'area' ? p.targetDate : p.dueDate),
         hideFromToday: p.hideFromToday === true,
+        icon: str(p.icon),
+        color: str(p.color),
         done,
         doneAt: done ? str(p.completedAt) ?? n.updatedAt : null,
         order: typeof p.order === 'number' ? p.order : n.id,
@@ -396,7 +407,7 @@ export function buildTodos({
       firstDate: str(p.date),
       until: str(p.until),
       reminder: reminderFields(p).reminder,
-      remindBefore: reminderFields(p).remindBefore,
+      remindBefore: reminderFields(p).remindBefore[0] ?? null,
       snoozedUntil: reminderFields(p).snoozedUntil,
       status: statusOn(p, day),
       listId: containerOf(n.id, edges, kindById),

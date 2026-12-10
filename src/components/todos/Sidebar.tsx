@@ -1,14 +1,14 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronRight, Circle, Eye, EyeOff, Inbox as ProposalsIcon, Keyboard, Layers, Mic, Moon, Pencil, Plus, Search, SlidersHorizontal, Square, Sun, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronRight, Circle, Eye, EyeOff, Folder, Inbox as ProposalsIcon, Keyboard, Layers, Mic, Moon, Pencil, Plus, Search, SlidersHorizontal, Sun, Trash2 } from 'lucide-react'
 import { useMode } from '@/lib/useMode'
 import { useDrawerSwipe } from '@/lib/useDrawerSwipe'
 import { addDays } from '@/lib/date'
 import { byOrder, counts, progress, type StandardView } from '@/lib/todo-views'
 import type { Todo, TodoList } from '@/lib/todos'
 import { useTodos } from './TodosProvider'
-import { ProgressRing, VIEW_META } from './parts'
+import { AreaIcon, AreaStylePicker, ProgressRing, VIEW_META, areaTone } from './parts'
 import { AttachButton } from '@/components/chat/attachments'
 import { ASSISTANT_TRIGGER } from '@/components/today/TodayAssistant'
 import { BTN_PRIMARY } from '@/components/ui/buttons'
@@ -175,6 +175,7 @@ export function Sidebar({
   const projects = lists.filter((l) => l.kind === 'project' && !l.done).sort(byOrder)
   const areas = lists.filter((l) => l.kind === 'area' && !l.done).sort(byOrder)
   const areaIds = new Set(areas.map((a) => a.id))
+  const areaOf = new Map(areas.map((a) => [a.id, a]))
 
   /*
    * Areas fold away: the chevron on an area's row hides its projects, and the
@@ -405,15 +406,30 @@ export function Sidebar({
   const project = (p: (typeof projects)[number], indent = false) => {
     const target = `project:${p.id}`
     const left = todos.filter((t) => t.listId === p.id && t.type === 'Task' && !t.done).length
+    const area = p.areaId ? areaOf.get(p.areaId) : undefined
     return (
       <a key={p.id} href={`#${target}`} onClick={follow(target)} {...menuProps(p)} aria-current={view === target ? 'page' : undefined} className={rowClass(target, `${indent ? 'max-md:pl-5 md:pl-4' : ''} ${hintClass(p)}`)} {...dropProps(target)} {...listDnd(p, dropProps(target))}>
-        <ProgressRing value={progress(p, todos)} size={14} className="text-muted-foreground mx-px" />
+        <ProgressRing value={progress(p, todos)} size={14} className={`mx-px ${area ? areaTone(area) : 'text-muted-foreground'}`} />
         {nameOf(p, 'Untitled project')}
         {p.hideFromToday && <EyeOff aria-label="Hidden from Today" className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />}
         {left > 0 && <span className="text-[length:calc(12px*var(--ts))] tabular-nums text-muted-foreground">{left}</span>}
       </a>
     )
   }
+
+  const loose = projects.filter((p) => !p.areaId || !areaIds.has(p.areaId))
+  /** The projects an area shows: all of them, or folded, only the open one. */
+  const shownIn = (a: TodoList) => {
+    const inside = projects.filter((p) => p.areaId === a.id)
+    return folded.has(a.id) && sprung !== a.id ? inside.filter((p) => view === `project:${p.id}`) : inside
+  }
+
+  useEffect(() => {
+    if (!adding) return
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setAdding(false) }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [adding])
 
   async function addList(kind: 'project' | 'area') {
     setAdding(false)
@@ -449,21 +465,23 @@ export function Sidebar({
           {standard('logbook')}
           <div className="h-3" />
 
-          {projects.filter((p) => !p.areaId || !areaIds.has(p.areaId)).map((p) => project(p))}
-          {areas.map((a) => {
+          {loose.map((p) => project(p))}
+          {areas.map((a, i) => {
             const target = `area:${a.id}`
             const inside = projects.filter((p) => p.areaId === a.id)
             const closed = folded.has(a.id) && sprung !== a.id
             // Folded, it still shows the project that is open, so you can see where you are.
-            const shown = closed ? inside.filter((p) => view === `project:${p.id}`) : inside
+            const shown = shownIn(a)
             const base = dropProps(target)
             const dnd = listDnd(a, base)
+            // Space only parts groups: after loose projects, or after an area whose projects show. Folded areas sit together like the views above.
+            const gap = i === 0 ? loose.length > 0 : shownIn(areas[i - 1]).length > 0
             return (
               <div key={a.id}>
-                <div className="group/area relative mt-3">
+                <div className={`group/area relative ${gap ? 'mt-3' : ''}`}>
                   <a href={`#${target}`} onClick={follow(target)} {...menuProps(a)} aria-current={view === target ? 'page' : undefined} className={rowClass(target, `font-bold pr-9 max-md:pr-12 ${view === target || over === target ? '' : 'group-hover/area:bg-foreground/[0.04]'} ${hintClass(a)}`)} {...base} {...dnd}
                     onDragOver={(e) => { springOpen(a.id); dnd.onDragOver(e) }}>
-                    <Square className="w-4 h-4 shrink-0 text-muted-foreground" />
+                    <AreaIcon area={a} />
                     {nameOf(a, 'Untitled area')}
                     {a.hideFromToday && <EyeOff aria-label="Hidden from Today" className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />}
                     {closed && inside.length > 0 && <span className="text-[length:calc(12px*var(--ts))] font-normal tabular-nums text-muted-foreground">{inside.length}</span>}
@@ -493,7 +511,8 @@ export function Sidebar({
             it, or hand it a document. It opens over the foot of the list. The
             keyboard and paperclip are the same size and gap as the sun and
             settings below, so the two rows' icons stand in columns. */}
-        <div className="mb-2 shrink-0 flex h-[45px] items-center gap-0.5 px-2.5" {...{ [ASSISTANT_TRIGGER]: '' }}>
+        {/* While New List's menu is open it stands in this row's place, so the row steps aside rather than peek out around it. */}
+        <div className={`mb-2 shrink-0 flex h-[45px] items-center gap-0.5 px-2.5 transition-opacity duration-150 motion-reduce:transition-none ${adding ? 'opacity-0 pointer-events-none' : ''}`} inert={adding} {...{ [ASSISTANT_TRIGGER]: '' }}>
           <button
             onClick={() => onCapture('listen')}
             className={`${BTN_PRIMARY} flex-1 min-w-0 mr-1.5`}
@@ -522,12 +541,12 @@ export function Sidebar({
           {adding && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setAdding(false)} />
-              <div className="absolute z-50 bottom-full left-2.5 mb-[62px] w-[190px] p-1.5 rounded-lg border border-border/70 bg-popover shadow-xl">
+              <div className="absolute z-50 bottom-full left-2.5 mb-1.5 w-[190px] p-1.5 rounded-lg border border-border/70 bg-popover shadow-xl">
                 <button onClick={() => addList('project')} className={`${ROW} hover:bg-foreground/[0.05]`}>
                   <ProgressRing value={0} size={14} className="text-muted-foreground mx-px" /> New project
                 </button>
                 <button onClick={() => addList('area')} className={`${ROW} hover:bg-foreground/[0.05]`}>
-                  <Square className="w-4 h-4 text-muted-foreground" /> New area
+                  <Folder className="w-4 h-4 text-muted-foreground" /> New area
                 </button>
               </div>
             </>
@@ -558,11 +577,18 @@ export function Sidebar({
         </div>
       </aside>
       {menu && (() => {
-        const l = menu.list
+        // The list as it now stands, so a pick in the menu shows in the menu.
+        const l = lists.find((x) => x.id === menu.list.id) ?? menu.list
         const close = () => setMenu(null)
         const target = `${l.kind}:${l.id}`
         return (
           <ContextMenu at={menu} onClose={close}>
+            {l.kind === 'area' && (
+              <>
+                <AreaStylePicker area={l} onChange={(c) => patchList(l.id, c)} />
+                <hr className="mx-1 my-1.5 border-border/70" />
+              </>
+            )}
             <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); setRenaming(l.id) }}>
               <Pencil className="h-[18px] w-[18px]" />Rename
             </button>
@@ -586,7 +612,7 @@ export function Sidebar({
                 )}
                 {areas.filter((a) => a.id !== l.areaId).map((a) => (
                   <button key={a.id} role="menuitem" className={MENU_ITEM} onClick={() => { close(); patchList(l.id, { areaId: a.id }) }}>
-                    <Square className="h-[18px] w-[18px]" /><span className="truncate">{a.title || 'Untitled area'}</span>
+                    <AreaIcon area={a} className="h-[18px] w-[18px]" /><span className="truncate">{a.title || 'Untitled area'}</span>
                   </button>
                 ))}
               </>
@@ -613,7 +639,7 @@ export function Sidebar({
             </button>
             {/* Project and area are one change apart: what happens to headings and an area's projects is in src/lib/list-convert.ts. */}
             <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); const to = l.kind === 'area' ? 'project' : 'area'; convertList(l, to); if (view === target) onSelect(`${to}:${l.id}`) }}>
-              {l.kind === 'area' ? <Circle className="h-[18px] w-[18px]" /> : <Square className="h-[18px] w-[18px]" />}
+              {l.kind === 'area' ? <Circle className="h-[18px] w-[18px]" /> : <Folder className="h-[18px] w-[18px]" />}
               {l.kind === 'area' ? 'Turn into a project' : 'Turn into an area'}
             </button>
             <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); patchList(l.id, { done: true }); if (view === target) onSelect('anytime') }}>

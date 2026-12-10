@@ -45,6 +45,12 @@ interface SettingsPanelProps {
  */
 const FIELD = 'bg-foreground/[0.05] rounded-md px-2 py-1 max-md:min-h-11 max-md:px-3 text-[length:calc(13.5px*var(--ts))] leading-5 outline-none focus:ring-1 focus:ring-primary'
 const BUTTON = 'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border/80 px-2.5 py-1 max-md:min-h-11 max-md:px-4 max-md:text-[length:calc(15px*var(--ts))] text-[length:calc(13px*var(--ts))] font-medium hover:bg-foreground/[0.05] disabled:opacity-60'
+/** Off, then the hours from 6 to 12, and a time set elsewhere (by the assistant, say) kept in the list. */
+const timeOptions = (current: string | null) => {
+  const hours = Array.from({ length: 7 }, (_, i) => `${String(i + 6).padStart(2, '0')}:00`)
+  if (current && !hours.includes(current)) hours.push(current)
+  return [{ value: 'off', label: 'Off' }, ...hours.sort().map((h) => ({ value: h, label: h }))]
+}
 const LABEL = 'block mb-1 text-[length:calc(12px*var(--ts))] font-medium text-muted-foreground'
 const HINT = 'text-[length:calc(12.5px*var(--ts))] text-muted-foreground max-w-[60ch]'
 
@@ -284,6 +290,8 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
       const { settings: next } = (await res.json()) as { settings: Settings }
       setSettings(next)
       onSettingsChanged(next)
+      // The app rings reminders from the lists' copy of these; reload it so it rings what the server pushes.
+      if (Object.keys(changes).some((k) => k.startsWith('remind'))) notifyDataChanged()
       setSaveError(null)
     } catch {
       setSaveError('I couldn’t save that. Try again.')
@@ -318,8 +326,6 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
           <span className="flex-1" />
           <span className="text-[length:calc(12px*var(--ts))] text-muted-foreground">{saveError ?? (saving ? 'Saving…' : 'Saved as you change it')}</span>
         </header>
-
-        <div className="mt-5"><TuckAbout /></div>
 
         <Group title="About you">
         <Section title="Profile" icon={User}>
@@ -431,20 +437,12 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
               const active = isCustomTheme(current)
               const hex = active ? customHex(current) : (THEMES.find((t) => t.id === current)?.swatch[0] ?? '#bd8b2c')
               return (
-                <label className={`relative col-span-full flex cursor-pointer items-center gap-3 rounded-lg border p-3 ${active ? 'border-primary bg-primary/[0.06]' : 'border-border/70 hover:bg-foreground/[0.04]'}`}>
-                  {/* The colour in use, then the whole spectrum to pick from. */}
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-black/15 shadow-inner" style={{ background: hex }}>
-                    <Palette className="h-4 w-4 text-white mix-blend-difference" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-1.5 text-[length:calc(14px*var(--ts))] font-semibold">
-                      Pick your theme
-                      {active && <Check className="w-3.5 h-3.5 text-primary-ink" />}
-                    </span>
-                    <span
-                      className="mt-1.5 block h-3 rounded-full border border-black/10"
-                      style={{ background: 'linear-gradient(90deg, #ef4444, #f59e0b, #eab308, #84cc16, #22c55e, #14b8a6, #06b6d4, #3b82f6, #6366f1, #a855f7, #ec4899, #ef4444)' }}
-                    />
+                <label className={`relative cursor-pointer text-left rounded-lg border p-2 ${active ? 'border-primary bg-primary/[0.06]' : 'border-border/70 hover:bg-foreground/[0.04]'}`}>
+                  {/* A tile like the palettes: the colour in use, and any colour on a click. */}
+                  <span className="block h-4 mb-1.5 rounded border border-black/10" style={{ background: hex }} />
+                  <span className="flex items-center gap-1.5 text-[length:calc(13px*var(--ts))] font-medium">
+                    <Palette className="w-3 h-3" />Custom
+                    {active && <Check className="w-3 h-3 text-primary-ink" />}
                   </span>
                   <input
                     type="color"
@@ -464,6 +462,34 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
         <Group title="Reminders and app">
         <Section title="Notifications" icon={Bell}>
           <NotificationsControl />
+          {/* Automatic reminders, for every to-do; any to-do can turn them off in its Remind menu. */}
+          <div className="grid grid-cols-2 gap-3 mt-3 max-sm:grid-cols-1">
+            <label>
+              <span className={LABEL}>On a to-do’s do date</span>
+              <Select value={settings.remindDoDateAt ?? 'off'} onChange={(v) => save({ remindDoDateAt: v === 'off' ? null : v })} options={timeOptions(settings.remindDoDateAt)} ariaLabel="Remind on a to-do's do date at" className={FIELD} />
+            </label>
+            <label>
+              <span className={LABEL}>Morning summary</span>
+              <Select value={settings.remindSummaryAt ?? 'off'} onChange={(v) => save({ remindSummaryAt: v === 'off' ? null : v })} options={timeOptions(settings.remindSummaryAt)} ariaLabel="Morning summary at" className={FIELD} />
+            </label>
+            <label>
+              <span className={LABEL}>Before a deadline</span>
+              <Select
+                value={settings.remindDeadlineDays === null ? 'off' : String(settings.remindDeadlineDays)}
+                onChange={(v) => save({ remindDeadlineDays: v === 'off' ? null : Number(v) })}
+                options={[{ value: 'off', label: 'Off' }, { value: '0', label: 'On the day' }, { value: '1', label: '1 day before' }, { value: '2', label: '2 days before' }, { value: '7', label: '1 week before' }]}
+                ariaLabel="Remind before a deadline"
+                className={FIELD}
+              />
+            </label>
+            {settings.remindDeadlineDays !== null && (
+              <label>
+                <span className={LABEL}>At</span>
+                <Select value={settings.remindDeadlineAt} onChange={(v) => save({ remindDeadlineAt: v === 'off' ? '09:00' : v })} options={timeOptions(settings.remindDeadlineAt).slice(1)} ariaLabel="Deadline reminder at" className={FIELD} />
+              </label>
+            )}
+          </div>
+          <p className="mt-2 text-[length:calc(12px*var(--ts))] text-muted-foreground">A to-do with a time also reminds you at its time.</p>
         </Section>
 
         <Section title="Sounds" icon={Volume2}>
@@ -620,6 +646,8 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
           </form>
         </Section>
         </Group>
+
+        <div className="mt-5"><TuckAbout /></div>
       </div>
     </div>
   )

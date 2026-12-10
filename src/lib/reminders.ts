@@ -9,6 +9,12 @@
  *   remindAt      a moment on any day — "remind me on Friday at 9"
  *   snoozedUntil  a moment it was put off to, from a reminder that went off
  *
+ * A to-do's `remindBefore` can hold several leads ("a day before and 30
+ * minutes before"). On top of what is set by hand, the user's settings
+ * (ReminderPrefs) remind of every to-do on its do date, ahead of every
+ * deadline, and once each morning with what the day holds — unless a to-do
+ * says noAutoRemind.
+ *
  * Everything is a wall-clock moment in the user's own zone, written
  * YYYY-MM-DDTHH:MM, so comparing two is comparing two strings. The same
  * function answers the app (the card that slides in while it is open) and
@@ -17,13 +23,40 @@
  *
  * Pure and table-tested (reminders.test.ts).
  */
-import type { DayEvent, Todo, TodosPayload } from './todos'
+import type { DayEvent, Todo, TodoList, TodosPayload } from './todos'
+import { isToday } from './todo-views'
+
+/** The automatic reminders, from Settings: each null when it is off. */
+export interface ReminderPrefs {
+  /** HH:MM on a to-do's do date, for one with no time; one with a time reminds at it. */
+  doDateAt: string | null
+  /** Days before a deadline (0 = on the day), at deadlineAt. */
+  deadlineDays: number | null
+  deadlineAt: string
+  /** HH:MM each morning: one line with what the day holds. */
+  summaryAt: string | null
+}
+
+const HHMM = /^\d{2}:\d{2}$/
+const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
+const hhmm = (v: unknown, fallback: string | null) => (v === null ? null : typeof v === 'string' && HHMM.test(v) ? v : fallback)
+
+/** Settings, checked: the PATCH that writes them takes anything, so this is where they are trusted. */
+export function reminderPrefs(s: Record<string, unknown>): ReminderPrefs {
+  const d = s.remindDeadlineDays
+  return {
+    doDateAt: hhmm(s.remindDoDateAt, '09:00'),
+    deadlineDays: d === null ? null : typeof d === 'number' && d >= 0 && d <= 30 ? Math.round(d) : 1,
+    deadlineAt: hhmm(s.remindDeadlineAt, '09:00') ?? '09:00',
+    summaryAt: hhmm(s.remindSummaryAt, '08:00'),
+  }
+}
 
 export interface Reminder {
   /** Unique per item and moment: what "already sent" is recorded against. */
   key: string
   id: number
-  kind: 'todo' | 'event'
+  kind: 'todo' | 'event' | 'summary'
   title: string
   /** YYYY-MM-DDTHH:MM, the user's wall clock. */
   at: string
@@ -31,6 +64,8 @@ export interface Reminder {
   body: string
   /** For a to-do: 'Task'. */
   itemType?: string
+  /** Made by ReminderPrefs, not set by hand: only rings near its moment, never as "missed" later. */
+  auto?: boolean
 }
 
 /** A wall-clock moment moved by some minutes — across midnight if need be. */
@@ -47,16 +82,36 @@ export function lead(minutes: number): string {
   return [h && plural(h, 'hour'), m && plural(m, 'minute')].filter(Boolean).join(' ')
 }
 
-function forTodo(t: Todo): Reminder[] {
+function forTodo(t: Todo, prefs?: ReminderPrefs): Reminder[] {
   if (t.done || t.prayerKey) return []
   const out: Reminder[] = []
-  const add = (at: string, body: string) => out.push({ key: `todo:${t.id}:${at}`, id: t.id, kind: 'todo', title: t.title || 'To-do', at, body, itemType: t.type })
+  const add = (at: string, body: string, auto?: boolean) => out.push({ key: `todo:${t.id}:${at}`, id: t.id, kind: 'todo', title: t.title || 'To-do', at, body, itemType: t.type, ...(auto ? { auto } : {}) })
   const timed = t.when && t.time ? `${t.when}T${t.time}` : null
   if (t.when && t.reminder) add(`${t.when}T${t.reminder}`, t.time && t.time !== t.reminder ? `Reminder · it’s at ${t.time}` : `Reminder · ${t.reminder}`)
-  if (timed && t.remindBefore) add(shift(timed, -t.remindBefore), `In ${lead(t.remindBefore)} · ${t.time}`)
+  if (timed) for (const m of t.remindBefore ?? []) add(shift(timed, -m), `In ${lead(m)} · ${t.time}`)
   if (t.remindAt) add(t.remindAt, `Reminder · ${t.remindAt.slice(11)}`)
   if (t.snoozedUntil) add(t.snoozedUntil, 'Snoozed reminder')
+  if (prefs && t.type === 'Task' && !t.noAutoRemind) {
+    if (timed) add(timed, `Now · ${t.time}`, true)
+    else if (t.when && prefs.doDateAt) add(`${t.when}T${prefs.doDateAt}`, 'On today’s list', true)
+    if (t.deadline && prefs.deadlineDays !== null) {
+      const n = prefs.deadlineDays
+      add(shift(`${t.deadline}T${prefs.deadlineAt}`, -n * 1440), n === 0 ? 'Deadline today' : n === 1 ? 'Deadline tomorrow' : `Deadline in ${n} days`, true)
+    }
+  }
   return out
+}
+
+/** One line each morning with what the day holds; none on an empty day. */
+function summaryFor(date: string, todos: Todo[], events: DayEvent[], at: string, lists: TodoList[]): Reminder[] {
+  const open = todos.filter((t) => t.type === 'Task' && !t.done && !t.prayerKey)
+  const parts = [
+    [open.filter((t) => isToday(t, date, lists)).length, 'to-do'],
+    [open.filter((t) => t.deadline === date).length, 'deadline'],
+    [events.filter((e) => e.date === date && !e.status).length, 'event'],
+  ] as const
+  const body = parts.filter(([n]) => n > 0).map(([n, w]) => plural(n, w)).join(' · ')
+  return body ? [{ key: `summary:${date}`, id: 0, kind: 'summary', title: 'Today', at: `${date}T${at}`, body, auto: true }] : []
 }
 
 function forEvent(e: DayEvent): Reminder[] {
@@ -72,9 +127,14 @@ function forEvent(e: DayEvent): Reminder[] {
   return out
 }
 
-/** Every reminder the lists hold, soonest first. */
-export function remindersIn(payload: Pick<TodosPayload, 'todos' | 'events'>): Reminder[] {
-  const all = [...payload.todos.flatMap(forTodo), ...payload.events.flatMap(forEvent)]
+/** Every reminder the lists hold, soonest first. With prefs (and the day, for its summary), the automatic ones too. */
+export function remindersIn(payload: Pick<TodosPayload, 'todos' | 'events'> & { lists?: TodoList[]; date?: string; prefs?: ReminderPrefs }): Reminder[] {
+  const { prefs, date } = payload
+  const all = [
+    ...payload.todos.flatMap((t) => forTodo(t, prefs)),
+    ...payload.events.flatMap(forEvent),
+    ...(prefs?.summaryAt && date ? summaryFor(date, payload.todos, payload.events, prefs.summaryAt, payload.lists ?? []) : []),
+  ]
   // One reminder per item and moment, even when two kinds land on the same minute.
   const seen = new Set<string>()
   return all.filter((r) => (seen.has(r.key) ? false : (seen.add(r.key), true))).sort((a, b) => a.at.localeCompare(b.at))
@@ -103,8 +163,11 @@ export function snoozeUntil(now: string, minutes: number | null): string {
   return `${shift(now, 24 * 60).slice(0, 10)}T09:00`
 }
 
-const HHMM = /^\d{2}:\d{2}$/
-const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
+/** One lead or several, as sent: each a number of minutes up to a week. */
+export function leadsOf(v: unknown): number[] {
+  const all = Array.isArray(v) ? v : [v]
+  return [...new Set(all.filter((m): m is number => typeof m === 'number' && m > 0 && m <= 7 * 24 * 60).map(Math.round))].sort((a, b) => b - a)
+}
 
 /**
  * Writes whichever reminder fields a request carries onto a node's
@@ -116,9 +179,11 @@ export function applyReminderChanges(p: Record<string, unknown>, body: Record<st
   const set = (key: string, value: unknown) => { if (value === null || value === undefined) delete p[key]; else p[key] = value }
   if ('reminder' in body) set('reminder', typeof body.reminder === 'string' && HHMM.test(body.reminder) ? body.reminder : null)
   if ('remindBefore' in body) {
-    const m = body.remindBefore
-    set('remindBefore', typeof m === 'number' && m > 0 && m <= 7 * 24 * 60 ? Math.round(m) : null)
+    // One lead is kept as a number, as events and older to-dos have it; several as a list.
+    const leads = leadsOf(body.remindBefore)
+    set('remindBefore', leads.length === 0 ? null : leads.length === 1 ? leads[0] : leads)
   }
+  if ('noAutoRemind' in body) set('noAutoRemind', body.noAutoRemind === true ? true : null)
   if ('remindAt' in body) set('remindAt', typeof body.remindAt === 'string' && MOMENT.test(body.remindAt) ? body.remindAt : null)
   if ('snoozedUntil' in body) set('snoozedUntil', typeof body.snoozedUntil === 'string' && MOMENT.test(body.snoozedUntil) ? body.snoozedUntil : null)
   // From a notification's Snooze button, which knows "10 minutes" but not the

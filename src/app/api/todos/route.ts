@@ -2,6 +2,7 @@ import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
 import { createEdge, createNode, getEdges, getNodeById, getNodes } from '@/lib/graph/queries'
 import { clockIn, zoneFor } from '@/lib/clock'
 import { readSettings, writeSettings } from '@/lib/settings'
+import { reminderPrefs } from '@/lib/reminders'
 import { archivedOf, isArchived, planArchive } from '@/lib/archive'
 import { markArchived } from '@/lib/archive-server'
 import { prayerTimesFor } from '@/lib/prayers'
@@ -60,7 +61,7 @@ export async function GET(request: Request) {
 
   // The archive is left out of the lists and only counted: it is loaded when it is opened.
   const live = nodes.filter((n) => !isArchived(n))
-  return Response.json({ ...buildTodos({ date, nodes: live, edges, prayers }), archived: archivedOf(nodes).length })
+  return Response.json({ ...buildTodos({ date, nodes: live, edges, prayers }), archived: archivedOf(nodes).length, reminderPrefs: reminderPrefs(settings as unknown as Record<string, unknown>) })
 }
 
 /**

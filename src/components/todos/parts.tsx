@@ -1,8 +1,12 @@
 'use client'
 
 import { useState } from 'react'
-import { Archive, BookCheck, CalendarDays, Check, Inbox, Layers, Star } from 'lucide-react'
+import {
+  Archive, BookCheck, BookOpen, Briefcase, CalendarDays, Camera, Check, Clapperboard, Code, Dumbbell, Folder, GraduationCap, Heart, House,
+  Inbox, Laptop, Layers, Leaf, Megaphone, Moon, Music, Package, Palette, PenLine, Plane, Rocket, Star, Sun, Target, Users, Wallet,
+} from 'lucide-react'
 import type { StandardView } from '@/lib/todo-views'
+import { AREA_COLORS, AREA_ICONS, areaStyle, type AreaColor, type AreaIconName } from '@/lib/area-style'
 
 /** The fixed lists: what each is called, drawn with, and coloured. */
 export const VIEW_META: Record<StandardView, { title: string; Icon: React.ComponentType<{ className?: string }>; tone: string }> = {
@@ -17,17 +21,113 @@ export const VIEW_META: Record<StandardView, { title: string; Icon: React.Compon
 export const EVENING_TONE = 'text-indigo-500 dark:text-indigo-400'
 export const SOMEDAY_TONE = 'text-amber-800/80 dark:text-amber-200/70'
 
-/** A project's progress, as a pie filling clockwise inside a ring. */
+const AREA_ICON: Record<AreaIconName, React.ComponentType<{ className?: string; strokeWidth?: number }>> = {
+  folder: Folder, book: BookOpen, graduation: GraduationCap, briefcase: Briefcase, laptop: Laptop, code: Code,
+  rocket: Rocket, package: Package, pen: PenLine, camera: Camera, film: Clapperboard, megaphone: Megaphone,
+  heart: Heart, moon: Moon, sun: Sun, house: House, dumbbell: Dumbbell, leaf: Leaf,
+  plane: Plane, users: Users, wallet: Wallet, music: Music, palette: Palette, target: Target,
+}
+
+/** Each colour as ink (an icon, a project's pie) and as a swatch. Written out whole so Tailwind keeps them. */
+const AREA_TONE: Record<AreaColor, { text: string; swatch: string }> = {
+  blue:   { text: 'text-blue-500',   swatch: 'bg-blue-500' },
+  teal:   { text: 'text-teal-500',   swatch: 'bg-teal-500' },
+  green:  { text: 'text-green-600 dark:text-green-500', swatch: 'bg-green-600 dark:bg-green-500' },
+  amber:  { text: 'text-amber-500',  swatch: 'bg-amber-500' },
+  orange: { text: 'text-orange-500', swatch: 'bg-orange-500' },
+  rose:   { text: 'text-rose-500',   swatch: 'bg-rose-500' },
+  violet: { text: 'text-violet-500', swatch: 'bg-violet-500' },
+  slate:  { text: 'text-slate-500 dark:text-slate-400', swatch: 'bg-slate-500 dark:bg-slate-400' },
+}
+
+type Styled = { id: number; icon?: string | null; color?: string | null }
+
+/** The colour an area is drawn in, for it and for its projects' pies. */
+export const areaTone = (a: Styled) => AREA_TONE[areaStyle(a).color].text
+
+/** An area's own icon, in its own colour, as the fixed lists above it have theirs. */
+export function AreaIcon({ area, className = 'w-4 h-4' }: { area: Styled; className?: string }) {
+  const { icon, color } = areaStyle(area)
+  const Icon = AREA_ICON[icon]
+  return <Icon aria-hidden className={`shrink-0 ${AREA_TONE[color].text} ${className}`} />
+}
+
+/** Choose an area's icon and colour, in its menu. Each pick shows at once and the menu stays open for the other. */
+export function AreaStylePicker({ area, onChange }: { area: Styled; onChange: (c: { icon?: AreaIconName; color?: AreaColor }) => void }) {
+  const now = areaStyle(area)
+  const ink = AREA_TONE[now.color].text
+  return (
+    <div className="px-1.5 pt-1 pb-1.5">
+      <div role="group" aria-label="Icon" className="grid grid-cols-6 gap-0.5 max-md:gap-1">
+        {AREA_ICONS.map((name) => {
+          const Icon = AREA_ICON[name]
+          const on = name === now.icon
+          return (
+            <button
+              key={name}
+              type="button"
+              role="menuitemradio"
+              aria-checked={on}
+              aria-label={name}
+              title={name}
+              onClick={() => onChange({ icon: name })}
+              className={`grid aspect-square place-items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary ${on ? `bg-foreground/[0.08] ${ink}` : 'text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground'}`}
+            >
+              <Icon className="w-4 h-4 max-md:w-5 max-md:h-5" />
+            </button>
+          )
+        })}
+      </div>
+      <div role="group" aria-label="Colour" className="mt-2 flex justify-between px-1">
+        {AREA_COLORS.map((c) => {
+          const on = c === now.color
+          return (
+            <button
+              key={c}
+              type="button"
+              role="menuitemradio"
+              aria-checked={on}
+              aria-label={c}
+              title={c}
+              onClick={() => onChange({ color: c })}
+              className={`h-[18px] w-[18px] max-md:h-7 max-md:w-7 rounded-full outline-none ring-offset-2 ring-offset-popover focus-visible:ring-2 focus-visible:ring-primary ${AREA_TONE[c].swatch} ${on ? 'ring-2 ring-foreground/40' : 'hover:scale-110 transition-transform motion-reduce:transition-none'}`}
+            />
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/**
+ * A project's progress: a rounded arc filling clockwise over a faint track,
+ * around a dot that marks it as a project even at nothing done. Finished, it
+ * becomes a solid disc with a tick.
+ */
 export function ProgressRing({ value, size = 16, className = '' }: { value: number; size?: number; className?: string }) {
-  const C = 17.28
+  const v = Math.max(0, Math.min(1, value))
+  const C = 2 * Math.PI * 6
   return (
     <svg viewBox="0 0 16 16" width={size} height={size} fill="none" stroke="currentColor" aria-hidden className={`shrink-0 ${className}`}>
-      <circle cx="8" cy="8" r="7" strokeWidth="1.4" />
-      <circle
-        cx="8" cy="8" r="2.75" strokeWidth="5.5"
-        strokeDasharray={`${(Math.max(0, Math.min(1, value)) * C).toFixed(2)} ${C}`}
-        transform="rotate(-90 8 8)"
-      />
+      {v >= 1 ? (
+        <>
+          <circle cx="8" cy="8" r="7.5" fill="currentColor" stroke="none" />
+          <path d="M4.9 8.2l2.1 2.1 4.1-4.4" stroke="white" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      ) : (
+        <>
+          <circle cx="8" cy="8" r="6" strokeWidth="2" opacity="0.3" />
+          {v > 0 && (
+            <circle
+              cx="8" cy="8" r="6" strokeWidth="2" strokeLinecap="round"
+              // A sliver at least, so a first step shows.
+              strokeDasharray={`${Math.max(v * C, 1.5).toFixed(2)} ${C.toFixed(2)}`}
+              transform="rotate(-90 8 8)"
+            />
+          )}
+          <circle cx="8" cy="8" r="1.75" fill="currentColor" stroke="none" opacity={0.7 + v * 0.3} />
+        </>
+      )}
     </svg>
   )
 }

@@ -3,12 +3,13 @@
 import { LogbookArchive } from '@/components/todos/LogbookArchive'
 import { BTN_PRIMARY } from '@/components/ui/buttons'
 import { ListSkeleton } from '@/components/todos/ListSkeleton'
+import { toastError, toastNote } from '@/lib/toast'
 import { ContextMenu, MENU_ITEM as CONTEXT_ITEM } from '@/components/todos/Sidebar'
 import { startListening } from '@/components/today/TodayAssistant'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowDown, ArrowUp, Archive, Bell, History, CalendarClock, CalendarDays, CalendarPlus, Check, ChevronDown, Circle, Clock, List, Ellipsis, ChevronLeft, FileText, GripVertical, Eye, EyeOff, Flag, Heading, Inbox, Layers, ListChecks, Loader2, Mic, Moon, Plus,
-  Repeat, SkipForward, Sparkles, Square, Star, Tag, Trash2, X,
+  Folder, Repeat, SkipForward, Sparkles, Star, Tag, Trash2, X,
 } from 'lucide-react'
 import type { EventStatus } from '@/lib/event-status'
 import { parseWhen } from '@/lib/jump-start'
@@ -31,7 +32,7 @@ import { wallNow } from '@/lib/wallclock'
 import { EventEditor } from './EventEditor'
 import { DayTimetable } from './DayTimetable'
 import { safeGet, safeSet } from '@/lib/storage'
-import { EVENING_TONE, ProgressRing, SOMEDAY_TONE, TodoCheck, VIEW_META } from './parts'
+import { AreaIcon, AreaStylePicker, areaTone, EVENING_TONE, ProgressRing, SOMEDAY_TONE, TodoCheck, VIEW_META } from './parts'
 
 type Ctx = 'today' | 'inbox' | 'upcoming' | 'anytime' | 'someday' | 'project' | 'area' | 'logbook' | 'tag'
 type PopState = { kind: PopKind | 'list' | 'heading' | 'event'; event?: DayEvent; rect: DOMRect; todoId?: number; headingId?: string; batch?: boolean }
@@ -157,7 +158,6 @@ export function TodoView({
   const [planning, setPlanning] = useState(false)
   /** The heading a dragged to-do is over. */
   const [dropHeading, setDropHeading] = useState<string | null>(null)
-  const [planNote, setPlanNote] = useState<string | null>(null)
   /** More than one to-do, chosen with ⌘- or shift-click, to act on together. */
   const [picked, setPicked] = useState<Set<number>>(() => new Set())
   /** The heading being dragged to a new place. */
@@ -285,7 +285,6 @@ export function TodoView({
   async function planDay() {
     if (planning) return
     setPlanning(true)
-    setPlanNote(null)
     const res = await fetch('/api/schedule/plan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -293,9 +292,9 @@ export function TodoView({
     }).catch(() => null)
     const d = ((await res?.json().catch(() => null)) ?? null) as { scheduled?: number; unplaced?: unknown[] } | null
     setPlanning(false)
-    if (!res?.ok || !d) { setPlanNote('Could not plan the day just now.'); return }
+    if (!res?.ok || !d) { toastError('Could not plan the day just now.'); return }
     const left = d.unplaced?.length ?? 0
-    setPlanNote(
+    toastNote(
       d.scheduled ? `Gave ${d.scheduled} a time${left ? ` · ${left} had no room` : ''}.`
         : left ? `No room left today for ${left}.` : 'Nothing left to place.',
     )
@@ -394,8 +393,8 @@ export function TodoView({
     }
     // A reminder at the to-do's own time is one chip, not two.
     const bell = reminderLabel(t, today)
-    if (bell && !t.done && !(t.reminder === t.time && !t.remindBefore && !t.remindAt)) m.push(<span key="bell" className={`${DATE_CHIP} inline-flex items-center gap-0.5`}><Bell className="w-[10px] h-[10px]" />{bell}</span>)
-    if (bell && !t.done && t.reminder === t.time && !t.remindBefore && !t.remindAt) m.push(<Bell key="bell" aria-label="Reminds you" className="w-[11px] h-[11px] shrink-0 text-muted-foreground" />)
+    if (bell && !t.done && !(t.reminder === t.time && !t.remindBefore?.length && !t.remindAt)) m.push(<span key="bell" className={`${DATE_CHIP} inline-flex items-center gap-0.5`}><Bell className="w-[10px] h-[10px]" />{bell}</span>)
+    if (bell && !t.done && t.reminder === t.time && !t.remindBefore?.length && !t.remindAt) m.push(<Bell key="bell" aria-label="Reminds you" className="w-[11px] h-[11px] shrink-0 text-muted-foreground" />)
     if (t.type !== 'Task') return m
     if (t.priority === 'high' && !t.done) m.push(<span key="prio" aria-label="High priority" className="shrink-0 font-bold text-red-500 leading-none">!!</span>)
     if (ctx !== 'today' && !t.done && t.when && t.when <= today) {
@@ -422,7 +421,7 @@ export function TodoView({
       )
     }
     // Which person this counts toward, as a dot: the meaning is visible before the tick.
-    for (const g of t.tags) m.push(<span key={`#${g}`} className={TAG_PILL}>{g}</span>)
+    for (const g of t.tags) m.push(<span key={`#${g}`} title="Tag" className={`${TAG_PILL} inline-flex items-center gap-0.5`}><Tag className="w-2.5 h-2.5 shrink-0" />{g}</span>)
     return m
   }
 
@@ -439,23 +438,23 @@ export function TodoView({
     ]
   }
 
+  /** A project's pie in its area's colour, as in the sidebar. */
+  const ringTone = (p: TodoList) => { const a = p.areaId ? lists.find((l) => l.id === p.areaId && l.kind === 'area') : undefined; return a ? areaTone(a) : 'text-primary' }
+
   /**
-   * The line under a title: the project or area it belongs to (only where the
-   * list does not already say). When it is due sits on the title's own line.
+   * The project or area it belongs to (only where the list does not already
+   * say), at the end of the title's line: a unit of its own, so it drops to a
+   * second line only when it does not fit, and alone.
    */
   function place(t: Todo, ctx: Ctx) {
     const l = ctx === 'project' ? undefined : lists.find((x) => x.id === t.listId)
     const where = l && !(l.kind === 'area' && ctx === 'area') ? l : undefined
     if (!where) return null
     return (
-      <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[length:calc(12px*var(--ts))] max-md:text-[length:calc(13.5px*var(--ts))] leading-4 max-md:leading-5 text-muted-foreground">
-        {where && (
-          <span className="flex min-w-0 items-center gap-1">
-            {where.kind === 'project' && <ProgressRing value={progress(where, todos)} size={11} />}
-            <span className="truncate">{where.title || (where.kind === 'project' ? 'Untitled project' : 'Untitled area')}</span>
-          </span>
-        )}
-      </div>
+      <span className="ml-2 inline-flex max-w-full items-center gap-1 align-middle text-[length:calc(12px*var(--ts))] max-md:text-[length:calc(13.5px*var(--ts))] leading-4 max-md:leading-5 text-muted-foreground">
+        {where.kind === 'project' ? <ProgressRing value={progress(where, todos)} size={11} className={ringTone(where)} /> : <AreaIcon area={where} className="w-3 h-3" />}
+        <span className="truncate">{where.title || (where.kind === 'project' ? 'Untitled project' : 'Untitled area')}</span>
+      </span>
     )
   }
 
@@ -579,20 +578,21 @@ export function TodoView({
         <TodoCheck done={t.done} label={t.done ? `Mark “${t.title}” as not done` : `Complete “${t.title}”`} onClick={() => complete(t)} />
         <div className="flex-1 min-w-0">
           {/* Text, not a flex row: a long title wraps like a sentence with the marks in front of it, instead of dropping to a line of its own. */}
-          <div className="[overflow-wrap:anywhere]">
+          {/* text-wrap: pretty keeps a long title from leaving one word alone on its last line. */}
+          <div className="[overflow-wrap:anywhere] [text-wrap:pretty]">
             {marks(lead(t, ctx), 'mr-1.5')}
             <span className={t.done ? 'text-muted-foreground line-through' : ''}>
               {t.title.trim() || <span className="text-muted-foreground/50">New to-do</span>}
             </span>
             {marks([...trail(t), ...dueChip(due)], 'ml-1.5')}
+            {place(t, ctx)}
           </div>
-          {place(t, ctx)}
         </div>
         {/* Skip it once, without opening it: with a mouse it floats in on hover; a phone, with no hover, always shows it. */}
         {canSkip(t) && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex shrink-0 items-center self-center max-md:-my-2.5 -mr-1 md:h-[22px] md:transition-opacity md:duration-150 [@media(hover:none)]:opacity-100 md:opacity-0 md:group-hover/row:opacity-100 md:focus-within:opacity-100"
+            className="flex shrink-0 items-center self-center max-md:-my-2.5 -mr-1 md:h-[22px] md:transition-opacity md:duration-150 [@media(hover:none)]:hidden md:opacity-0 md:group-hover/row:opacity-100 md:focus-within:opacity-100"
           >
             <button type="button" title={skipLabel(t, today)} aria-label={`${skipLabel(t, today)}: ${t.title.trim() || 'to-do'}`} onClick={() => skip(t)} className={`${ICON_BTN} md:!h-[22px] hover:!bg-transparent`}>
               <SkipForward className="w-[15px] h-[15px]" />
@@ -608,14 +608,17 @@ export function TodoView({
    * true, but quiet and not tickable — it becomes a real to-do when its day
    * comes, or when the one before it is done.
    */
+  const comesRound = (t: Todo, dow: number) => t.repeatDays === null || t.repeatDays.includes(dow)
   const ghosts = (day: string) => {
     const dow = parseDay(day).getDay()
     return todos
       .filter((t) => t.repeats && !t.done && !t.prayerKey && tagged(t)
-        && t.when !== null && t.when < day
+        && t.when !== null && t.when <= today
         // Nothing comes round after its deadline.
         && (!t.deadline || day <= t.deadline)
-        && (t.repeatDays === null || t.repeatDays.includes(dow)))
+        && comesRound(t, dow)
+        // Only its next time, so one daily to-do does not fill the whole week.
+        && !Array.from({ length: 7 }, (_, i) => addDays(today, i + 1)).some((d) => d < day && comesRound(t, parseDay(d).getDay())))
       .sort(byOrder)
       .map((t) => (
         <li key={`ghost-${t.id}-${day}`} className={`${ROW} opacity-55`} title="Comes round on this day">
@@ -737,8 +740,8 @@ export function TodoView({
       className={`${ROW} cursor-pointer hover:bg-foreground/[0.04]`}
     >
       {l.kind === 'project'
-        ? <ProgressRing value={progress(l, todos)} size={15} className="text-primary mt-[3.5px]" />
-        : <Square className="w-[15px] h-[15px] mt-[3.5px] text-muted-foreground" />}
+        ? <ProgressRing value={progress(l, todos)} size={15} className={`${ringTone(l)} mt-[3.5px]`} />
+        : <AreaIcon area={l} className="w-[15px] h-[15px] mt-[3.5px]" />}
       <div className="flex-1 min-w-0">
         <div className={`leading-[22px] ${l.done ? 'text-muted-foreground line-through' : ''}`}>
           {l.title || (l.kind === 'project' ? 'Untitled project' : 'Untitled area')}
@@ -851,7 +854,7 @@ export function TodoView({
       return (
         <div key={p.id}>
           <h3 onClick={() => onNavigate(`project:${p.id}`)} className="flex items-center gap-2 mt-5 mb-0.5 text-[length:calc(13.5px*var(--ts))] font-semibold cursor-pointer hover:text-primary-ink">
-            <ProgressRing value={progress(p, todos)} size={15} className="text-primary" />{p.title || 'Untitled project'}
+            <ProgressRing value={progress(p, todos)} size={15} className={ringTone(p)} />{p.title || 'Untitled project'}
           </h3>
           {rows(mine, 'project', `p:${p.id}`)}
         </div>
@@ -866,7 +869,7 @@ export function TodoView({
       out.push(
         <div key={a.id}>
           <h2 onClick={() => onNavigate(`area:${a.id}`)} className={`${SECTION} cursor-pointer hover:text-primary-ink`}>
-            <Square className="w-[15px] h-[15px]" />{a.title || 'Untitled area'}
+            <AreaIcon area={a} className="w-[15px] h-[15px]" />{a.title || 'Untitled area'}
           </h2>
           {own.length > 0 && rows(own, 'area', `a:${a.id}`)}
           {inner}
@@ -908,14 +911,14 @@ export function TodoView({
                 ))}
               </div>
               {/* Always there, so it can be found: with nothing left without a time it says so rather than vanishing. */}
-              <button onClick={canPlan ? planDay : () => setPlanNote('Everything left already has a time.')} disabled={planning} title="Plan my day: give everything left a time" aria-label="Plan my day" className="inline-flex h-9 max-md:h-11 shrink-0 items-center gap-1.5 rounded-md px-2 max-md:px-3 text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-50">
+              <button onClick={canPlan ? planDay : () => toastNote('Everything left already has a time.')} disabled={planning} title="Plan my day: give everything left a time" aria-label="Plan my day" className="inline-flex h-9 max-md:h-11 shrink-0 items-center gap-1.5 rounded-md px-2 max-md:px-3 text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-50">
                 {planning ? <Loader2 className="w-[17px] h-[17px] animate-spin" /> : <Sparkles className="w-[17px] h-[17px]" />}Plan
               </button>
               {addButton()}
             </>,
             // Only once loaded: until then `today` is the server's clock on
             // the server and the pinned zone's here, and the two can be a day apart.
-            ready && <>{DAYS[d.getDay()]}, {d.getDate()} {MONTHS_LONG[d.getMonth()]}{planNote && <span className="ml-2 text-foreground/70">· {planNote}</span>}</>,
+            ready && <>{DAYS[d.getDay()]}, {d.getDate()} {MONTHS_LONG[d.getMonth()]}</>,
           )}
           {tagBar(all)}
           {/* The timetable shows even on a clear day: the hours and now are something to plan into. */}
@@ -1141,22 +1144,16 @@ export function TodoView({
       const openOnes = all.filter((t) => shown(t) && tagged(t)).sort(byOrder)
       const headingIds = new Set(list.headings.map((h) => h.id))
       const setHeadings = (headings: TodoList['headings']) => patchList(list.id, { headings })
-      const addHeading = () => setHeadings([...list.headings, { id: `h${Date.now().toString(36)}`, title: '' }])
       const logged = all.filter((t) => t.done && !justDone.has(t.id)).sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? ''))
       return (
         <>
           <div className="sticky top-0 z-20 -mx-12 max-md:-mx-[18px] bg-background px-12 pt-2 pb-1 max-md:px-[18px]"><header className="flex items-center gap-2 mb-2">
             <h1 className={TITLE}>
-              <ProgressRing value={progress(list, todos)} size={22} className="text-primary" />
+              <ProgressRing value={progress(list, todos)} size={22} className={ringTone(list)} />
               {titleInput}
             </h1>
-            {more}
             <span className="flex-1" />
-            {!list.done && (
-              <button onClick={addHeading} title="New heading" aria-label="New heading" className={ICON_BTN}>
-                <Heading className="w-[17px] h-[17px]" />
-              </button>
-            )}
+            {more}
             {!list.done && addButton()}
           </header></div>
           {facts(lists.find((l) => l.id === list.areaId) ?? null)}
@@ -1255,11 +1252,11 @@ export function TodoView({
       <>
         <div className="sticky top-0 z-20 -mx-12 max-md:-mx-[18px] bg-background px-12 pt-2 pb-1 max-md:px-[18px]"><header className="flex items-center gap-2 mb-2">
           <h1 className={TITLE}>
-            <Square className="w-[22px] h-[22px] shrink-0 text-muted-foreground" />
+            <AreaIcon area={list} className="w-[22px] h-[22px]" />
             {titleInput}
           </h1>
+          <span className="flex-1" />
           {more}
-            <span className="flex-1" />
           {!list.done && addButton()}
         </header></div>
         {facts(null)}
@@ -1343,7 +1340,7 @@ export function TodoView({
                     patchList(list.id, { headings: list.headings.filter((h) => h.id !== id) })
                   }}
                 >
-                  <ProgressRing value={progress(p, todos)} size={18} className="text-primary" />
+                  <ProgressRing value={progress(p, todos)} size={18} className={ringTone(p)} />
                   <span className="truncate">{p.title || 'Untitled project'}</span>
                 </button>
               ))}
@@ -1357,6 +1354,11 @@ export function TodoView({
       const areas = lists.filter((l) => l.kind === 'area' && !l.done).sort(byOrder)
       return (
         <Pop rect={pop.rect} onClose={close}>
+          {list.kind === 'project' && !list.done && (
+            <button className={MENU} onClick={() => set({ headings: [...list.headings, { id: `h${Date.now().toString(36)}`, title: '' }] })}>
+              <Heading className="w-[18px] h-[18px]" />New heading
+            </button>
+          )}
           <DateRow Icon={Flag} label="Deadline" value={list.deadline} onPick={(d) => set({ deadline: d })} />
           {list.deadline && <button className={MENU} onClick={() => set({ deadline: null })}><X className="w-[18px] h-[18px]" />Remove deadline</button>}
           {list.kind === 'project' && (
@@ -1368,9 +1370,15 @@ export function TodoView({
               </button>
               {areas.map((a) => (
                 <button key={a.id} className={`${MENU} ${list.areaId === a.id ? 'text-primary-ink font-semibold' : ''}`} onClick={() => set({ areaId: a.id })}>
-                  <Square className="w-[18px] h-[18px]" />{a.title || 'Untitled area'}
+                  <AreaIcon area={a} className="w-[18px] h-[18px]" />{a.title || 'Untitled area'}
                 </button>
               ))}
+            </>
+          )}
+          {list.kind === 'area' && (
+            <>
+              <hr className="my-1.5 mx-1 border-border/70" />
+              <AreaStylePicker area={list} onChange={(c) => patchList(list.id, c)} />
             </>
           )}
           <hr className="my-1.5 mx-1 border-border/70" />
@@ -1380,7 +1388,7 @@ export function TodoView({
           </button>
           {!list.done && (
             <button className={MENU} onClick={() => { close(); const to = list.kind === 'area' ? 'project' : 'area'; convertList(list, to); onNavigate(`${to}:${list.id}`) }}>
-              {list.kind === 'area' ? <Circle className="w-[18px] h-[18px]" /> : <Square className="w-[18px] h-[18px]" />}
+              {list.kind === 'area' ? <Circle className="w-[18px] h-[18px]" /> : <Folder className="w-[18px] h-[18px]" />}
               {list.kind === 'area' ? 'Turn into a project' : 'Turn into an area'}
             </button>
           )}
@@ -1511,15 +1519,12 @@ export function TodoView({
       )
     }
     if (pop.kind === 'remind') {
-      // One reminder at a time: choosing one clears the others.
-      const choose = (r: Partial<Todo>) => {
-        askForNotifications()
-        set({ reminder: null, remindBefore: null, remindAt: null, snoozedUntil: null, ...r })
-      }
-      const on = (r: Partial<Todo>) => Object.entries(r).every(([k, v]) => t[k as keyof Todo] === v)
-      const item = (label: string, r: Partial<Todo>, Icon: React.ComponentType<{ className?: string }> = Bell) => (
-        <button key={label} className={`${MENU} ${on(r) ? 'text-primary-ink font-semibold' : ''}`} onClick={() => choose(r)}>
-          <Icon className="w-[18px] h-[18px]" />{label}
+      // Reminders stack: each is switched on or off on its own, and the menu stays open to add another.
+      const change = (r: Partial<Todo>) => { askForNotifications(); patch(t.id, { snoozedUntil: null, ...r }) }
+      const leads = t.remindBefore ?? []
+      const toggle = (label: string, on: boolean, r: Partial<Todo>, Icon: React.ComponentType<{ className?: string }> = Bell) => (
+        <button key={label} role="menuitemcheckbox" aria-checked={on} className={`${MENU} ${on ? 'text-primary-ink font-semibold' : ''}`} onClick={() => change(r)}>
+          <Icon className="w-[18px] h-[18px]" /><span className="flex-1">{label}</span>{on && <Check className="w-4 h-4" />}
         </button>
       )
       const day = t.when ?? today
@@ -1529,8 +1534,10 @@ export function TodoView({
           <PopHead>Remind me{t.time ? ` · it’s at ${t.time}` : ''}</PopHead>
           {t.time ? (
             <>
-              {item(`At ${t.time}`, { reminder: t.time })}
-              {[10, 30, 60, 1440].map((m) => item(`${leadTime(m)} before`, { remindBefore: m }, Clock))}
+              {t.type === 'Task' && !t.noAutoRemind
+                ? <p className={`${MENU} text-muted-foreground`}><Bell className="w-[18px] h-[18px]" /><span className="flex-1">At {t.time} · automatic</span><Check className="w-4 h-4" /></p>
+                : toggle(`At ${t.time}`, t.reminder === t.time, { reminder: t.reminder === t.time ? null : t.time })}
+              {[10, 30, 60, 1440].map((m) => toggle(`${leadTime(m)} before`, leads.includes(m), { remindBefore: leads.includes(m) ? leads.filter((x) => x !== m) : [...leads, m] }, Clock))}
             </>
           ) : (
             <p className="px-2.5 pb-1.5 text-[length:calc(12.5px*var(--ts))] text-muted-foreground">Give it a time to be reminded before it.</p>
@@ -1542,28 +1549,35 @@ export function TodoView({
               type="time"
               defaultValue={t.reminder ?? ''}
               aria-label="Remind at a time"
-              onChange={(e) => { if (e.target.value) choose({ reminder: e.target.value, ...(t.type === 'Task' && !t.when ? { when: today } : {}) }) }}
+              onChange={(e) => change({ reminder: e.target.value || null, ...(e.target.value && t.type === 'Task' && !t.when ? { when: today } : {}) })}
               className="text-[length:calc(13px*var(--ts))] rounded-md border border-border/70 bg-background px-1 py-0.5 tabular-nums"
             />
           </label>
           {t.type === 'Task' && (
-            <label className={`${MENU} cursor-pointer`}>
+            <label className={`${MENU} cursor-pointer flex-wrap`}>
               <CalendarDays className="w-[18px] h-[18px]" />
-              <span className="flex-1">On</span>
+              <span className="flex-1">On a day</span>
               <input
                 type="datetime-local"
                 defaultValue={t.remindAt ?? ''}
                 min={`${nowDate}T${nowTime}`}
                 aria-label="Remind on a day and time"
-                onChange={(e) => { if (e.target.value) choose({ remindAt: e.target.value.slice(0, 16) }) }}
-                className="text-[length:calc(12.5px*var(--ts))] rounded-md border border-border/70 bg-background px-1 py-0.5 tabular-nums"
+                onChange={(e) => change({ remindAt: e.target.value ? e.target.value.slice(0, 16) : null })}
+                className="basis-full min-w-0 text-[length:calc(12.5px*var(--ts))] rounded-md border border-border/70 bg-background px-1 py-0.5 tabular-nums"
               />
             </label>
           )}
-          {(t.reminder || t.remindBefore || t.remindAt || t.snoozedUntil) && (
+          {t.type === 'Task' && (
             <>
               <hr className="my-1.5 mx-1 border-border/70" />
-              <button className={MENU} onClick={() => choose({})}><X className="w-[18px] h-[18px]" />No reminder</button>
+              {/* What Settings → Notifications sets for every to-do: its do date, its deadline, the morning summary. */}
+              {toggle('Automatic reminders', !t.noAutoRemind, { noAutoRemind: !t.noAutoRemind }, Sparkles)}
+            </>
+          )}
+          {(t.reminder || leads.length > 0 || t.remindAt || t.snoozedUntil) && (
+            <>
+              <hr className="my-1.5 mx-1 border-border/70" />
+              <button className={MENU} onClick={() => change({ reminder: null, remindBefore: [], remindAt: null })}><X className="w-[18px] h-[18px]" />Clear my reminders</button>
             </>
           )}
         </Pop>
@@ -1598,7 +1612,7 @@ export function TodoView({
         {icon}<span className="truncate">{label}</span>
       </button>
     )
-    const ring = (p: TodoList) => <ProgressRing value={progress(p, todos)} size={18} className="text-primary" />
+    const ring = (p: TodoList) => <ProgressRing value={progress(p, todos)} size={18} className={ringTone(p)} />
     return (
       <Pop rect={pop.rect} onClose={close}>
         <PopHead>Move {all.length > 1 ? `${all.length} to-dos ` : ''}to</PopHead>
@@ -1616,7 +1630,7 @@ export function TodoView({
         {item(null, t.type === 'Task' ? 'Inbox' : 'No list', <Inbox className="w-[18px] h-[18px]" />)}
         {projects.filter((p) => !p.areaId || !areaIds.has(p.areaId)).map((p) => item(p.id, p.title || 'Untitled project', ring(p)))}
         {areas.map((a) => [
-          item(a.id, a.title || 'Untitled area', <Square className="w-[18px] h-[18px]" />),
+          item(a.id, a.title || 'Untitled area', <AreaIcon area={a} className="w-[18px] h-[18px]" />),
           ...projects.filter((p) => p.areaId === a.id).map((p) => item(p.id, p.title || 'Untitled project', ring(p), true)),
         ])}
       </Pop>
