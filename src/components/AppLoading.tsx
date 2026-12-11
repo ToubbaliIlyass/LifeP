@@ -21,7 +21,7 @@ import { Tuck } from '@/components/ui/Tuck'
  */
 export function AppLoading() {
   return (
-    <div className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-1 bg-background" role="status" aria-label="Loading">
+    <div className="fixed inset-0 z-[66] flex flex-col items-center justify-center gap-1 bg-background" role="status" aria-label="Loading">
       <Tuck state="loading-1" size={144} decorative />
       <p className="text-[length:calc(13px*var(--ts))] text-muted-foreground" aria-hidden>Digging…</p>
     </div>

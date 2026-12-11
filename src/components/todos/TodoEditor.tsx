@@ -49,7 +49,7 @@ const PILL = 'inline-flex flex-auto items-center justify-center gap-1.5 whitespa
  * typed; closing is just clicking away.
  */
 export function TodoEditor({
-  todo, lists, today, autoFocus, onPatch, onToggle, onSkip, onDelete, onClose, onPop,
+  todo, lists, today, autoFocus, onPatch, onToggle, onSkip, onDelete, onClose, onPop, keep,
 }: {
   todo: Todo
   lists: TodoList[]
@@ -61,9 +61,16 @@ export function TodoEditor({
   onSkip?: () => void
   onDelete: () => void
   onClose: () => void
+  /** On a phone: the height of the row this opened from, kept as a gap so the list behind the sheet stays put. */
+  keep?: number
   onPop: (kind: PopKind, anchor: HTMLElement) => void
 }) {
   const root = useRef<HTMLLIElement>(null)
+  /** A phone's sheet, while it is being pulled down by its grip: how far. */
+  const [pull, setPull] = useState(0)
+  /** How much of the screen the keyboard covers, on a phone. */
+  const [keyboard, setKeyboard] = useState(0)
+  const grab = useRef<number | null>(null)
   /** A selector to focus once the next render has put it on the page. */
   const focusNext = useRef<string | null>(autoFocus ? '[data-title]' : null)
   useEffect(() => {
@@ -80,11 +87,16 @@ export function TodoEditor({
   // On a phone the keyboard rises after the field is focused and would cover the card: bring it into view
   // now, and again when the visible area shrinks.
   useEffect(() => {
-    const show = () => root.current?.scrollIntoView({ block: 'nearest' })
-    const t = setTimeout(show, 60)
     const vv = typeof window !== 'undefined' ? window.visualViewport : null
+    const show = () => {
+      root.current?.scrollIntoView({ block: 'nearest' })
+      // iOS keeps a sheet pinned to the foot behind the keyboard: lift it by what the keyboard covers.
+      if (vv) setKeyboard(Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)))
+    }
+    const t = setTimeout(show, 60)
     vv?.addEventListener('resize', show)
-    return () => { clearTimeout(t); vv?.removeEventListener('resize', show) }
+    vv?.addEventListener('scroll', show)
+    return () => { clearTimeout(t); vv?.removeEventListener('resize', show); vv?.removeEventListener('scroll', show) }
   }, [])
   /** On a phone only the first three buttons show; the rest are one tap away. */
   const [more, setMore] = useState(false)
@@ -183,12 +195,30 @@ export function TodoEditor({
     `${PILL} ${on ? `border-primary/40 bg-primary/[0.12] text-foreground ${extra}` : 'border-transparent bg-foreground/[0.05] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.085]'}`
 
   return (
+    <>
+    {/* On a phone the card is a sheet over the list: the list dims behind it, and a tap there puts it away. */}
+    {/* data-pop: TodoView's click-away listener leaves it to this tap, so the sheet closes once and the tap stops here. */}
+    {keep ? <li aria-hidden className="md:hidden" style={{ height: keep }} /> : null}
+    <li aria-hidden data-pop onClick={onClose} className="md:hidden fixed inset-0 z-[61] bg-black/30 animate-[acture-fade_0.2s_ease-out]" />
     <li
       ref={root}
       data-editor
       data-todo-id={todo.id}
-      className="flex gap-2 items-start my-2.5 scroll-mb-3 -mx-3 max-md:-mx-2 px-3 max-md:px-2 pt-3 pb-2.5 rounded-[10px] leading-[22px] bg-card border border-border/70 shadow-[0_1px_2px_rgb(0_0_0/0.06),0_10px_28px_rgb(0_0_0/0.10)]"
+      style={{ ...(pull ? { transform: `translateY(${pull}px)`, transition: 'none' } : {}), ...(keyboard ? { bottom: keyboard } : {}) }}
+      className="flex gap-2 items-start my-2.5 scroll-mb-3 -mx-3 px-3 pt-3 pb-2.5 rounded-[10px] leading-[22px] bg-card border border-border/70 shadow-[0_1px_2px_rgb(0_0_0/0.06),0_10px_28px_rgb(0_0_0/0.10)]
+        max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-[62] max-md:m-0 max-md:px-4 max-md:pt-7 max-md:pb-[calc(env(safe-area-inset-bottom)+14px)] max-md:rounded-b-none max-md:rounded-t-[20px] max-md:border-x-0 max-md:border-b-0
+        max-md:max-h-[88dvh] max-md:overflow-y-auto max-md:overscroll-contain max-md:transition-transform max-md:duration-200 max-md:animate-[acture-sheet_0.34s_var(--ease-spring)] motion-reduce:animate-none"
     >
+      {/* The grip: drag the sheet down to put it away, as any sheet on a phone. */}
+      <span
+        aria-hidden
+        onTouchStart={(e) => { grab.current = e.touches[0].clientY }}
+        onTouchMove={(e) => { if (grab.current !== null) setPull(Math.max(0, e.touches[0].clientY - grab.current)) }}
+        onTouchEnd={() => { const far = pull > 90; grab.current = null; setPull(0); if (far) onClose() }}
+        className="md:hidden absolute inset-x-0 top-0 h-7 flex justify-center pt-2.5 touch-none"
+      >
+        <span className="h-[5px] w-10 rounded-full bg-foreground/20" />
+      </span>
       {/* Nothing to tick until it exists. */}
       {isDraft ? <span className="w-[22px] shrink-0" aria-hidden /> : <TodoCheck done={todo.done} label={todo.done ? `Mark “${todo.title}” as not done` : `Complete “${todo.title}”`} onClick={onToggle} />}
       <div className="flex-1 min-w-0">
@@ -463,5 +493,6 @@ export function TodoEditor({
         )}
       </div>
     </li>
+    </>
   )
 }

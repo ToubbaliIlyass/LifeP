@@ -153,13 +153,16 @@
   /* One face for everything: Inter (see --font-sans). */
   html {
     font-family: var(--font-sans);
-    /* Text scale: every font size in the app is multiplied by this (1.24 on desktop, 1 on phones where width is tight). */
+    /* Text scale: every font size in the app is multiplied by this (1.24 on desktop, 1.1 on phones). */
     --ts: 1.24;
     --sb: 284px; /* sidebar width: wide enough for the larger text */
     font-size: calc(16px * var(--ts));
   }
+  /* Phones: body text near iOS's 17pt, and the spacing (rem) grows with it, so the whole UI reads like a native app rather than a page held at arm's length. */
   @media (max-width: 767px) {
     html { --ts: 1; }
+    /* The app only: the marketing pages keep their own layout. */
+    html[data-app] { --ts: 1.1; }
   }
 }
 
@@ -260,6 +263,9 @@
 [data-enter] li:nth-child(6) { animation-delay: 240ms; }
 [data-enter] li:nth-child(7) { animation-delay: 280ms; }
 [data-enter] li:nth-child(8) { animation-delay: 320ms; }
+/* A phone's to-do sheet rises from the foot; its backdrop fades in. */
+@keyframes acture-sheet { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes acture-fade { from { opacity: 0; } to { opacity: 1; } }
 /* The toast body: Tuck, then the words, then the buttons, after the pill has begun to open. */
 .acture-body > * { animation: acture-rise 0.26s var(--ease-out) both; }
 .acture-body > :nth-child(1) { animation-delay: 140ms; }

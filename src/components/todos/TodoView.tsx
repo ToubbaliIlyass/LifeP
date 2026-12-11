@@ -5,10 +5,9 @@ import { BTN_PRIMARY } from '@/components/ui/buttons'
 import { ListSkeleton } from '@/components/todos/ListSkeleton'
 import { toastError, toastNote } from '@/lib/toast'
 import { ContextMenu, MENU_ITEM as CONTEXT_ITEM } from '@/components/todos/Sidebar'
-import { startListening } from '@/components/today/TodayAssistant'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  ArrowDown, ArrowUp, Archive, Bell, History, CalendarClock, CalendarDays, CalendarPlus, Check, ChevronDown, Circle, Clock, List, Ellipsis, ChevronLeft, FileText, GripVertical, Eye, EyeOff, Flag, Heading, Inbox, Layers, ListChecks, Loader2, Mic, Moon, Plus,
+  ArrowDown, ArrowUp, Archive, Bell, History, CalendarClock, CalendarDays, CalendarPlus, Check, ChevronDown, Circle, Clock, List, Ellipsis, ChevronLeft, FileText, GripVertical, Eye, EyeOff, Flag, Heading, Inbox, Layers, ListChecks, Loader2, Moon, Plus,
   Folder, Repeat, SkipForward, Sparkles, Star, Tag, Trash2, X,
 } from 'lucide-react'
 import type { EventStatus } from '@/lib/event-status'
@@ -32,6 +31,7 @@ import { wallNow } from '@/lib/wallclock'
 import { EventEditor } from './EventEditor'
 import { DayTimetable } from './DayTimetable'
 import { safeGet, safeSet } from '@/lib/storage'
+import { isTabRoot } from './TabBar'
 import { AreaIcon, AreaStylePicker, areaTone, EVENING_TONE, ProgressRing, SOMEDAY_TONE, TodoCheck, VIEW_META } from './parts'
 
 type Ctx = 'today' | 'inbox' | 'upcoming' | 'anytime' | 'someday' | 'project' | 'area' | 'logbook' | 'tag'
@@ -48,10 +48,15 @@ const SECTION_BASE = 'flex items-center gap-2 text-[length:calc(14px*var(--ts))]
 const SECTION = `${SECTION_BASE} text-primary-ink`
 const ROW = 'relative flex items-start gap-2 px-2 -mx-2 py-1 rounded-md leading-[22px] cursor-default max-md:gap-3 max-md:py-2.5 max-md:leading-6'
 const DATE_CHIP = 'shrink-0 rounded-[4px] bg-foreground/[0.07] px-1.5 text-[length:calc(11.5px*var(--ts))] max-md:text-[length:calc(13px*var(--ts))] font-medium leading-[18px] max-md:leading-5 text-muted-foreground tabular-nums'
+/** How far a row is swiped before letting go acts. */
+const SWIPE = 80
 const TAG_PILL = 'shrink-0 rounded-full border border-border px-1.5 max-md:px-2 text-[length:calc(11px*var(--ts))] max-md:text-[length:calc(12.5px*var(--ts))] leading-4 max-md:leading-5 text-muted-foreground'
 /** Where this device remembers whether Today is a list or a timetable. */
 const DAY_MODE_KEY = 'acture-today-mode'
 const ICON_BTN = 'grid place-items-center w-9 h-9 max-md:w-11 max-md:h-11 shrink-0 rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] disabled:opacity-50'
+
+/** A mouse, not a finger: there a menu's search field may take focus; on a phone that would raise the keyboard over it. */
+const finePointer = () => window.matchMedia('(hover: hover)').matches
 
 /** A menu, placed under whatever opened it and kept on the screen. */
 function Pop({ rect, onClose, wide = false, children }: { rect: DOMRect; onClose: () => void; wide?: boolean; children: React.ReactNode }) {
@@ -67,13 +72,14 @@ function Pop({ rect, onClose, wide = false, children }: { rect: DOMRect; onClose
   }, [rect])
   return (
     <>
-      <div data-pop className="fixed inset-0 z-[55]" onMouseDown={onClose} />
+      {/* On a phone a menu is a sheet along the foot, over a dimmed page, where the thumb is. */}
+      <div data-pop className="fixed inset-0 z-[63] max-md:bg-black/30 max-md:animate-[acture-fade_0.2s_ease-out]" onMouseDown={onClose} />
       <div
         ref={ref}
         data-pop
         role="menu"
         style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}
-        className={`fixed z-[56] overflow-y-auto p-1.5 rounded-xl ${wide ? 'w-[400px] max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)]' : 'min-w-[220px] max-w-[280px] max-h-[min(420px,70vh)]'} border border-border/70 bg-popover shadow-[0_1px_2px_rgb(0_0_0/0.06),0_10px_28px_rgb(0_0_0/0.14)]`}
+        className={`fixed z-[64] overflow-y-auto p-1.5 rounded-xl max-md:!left-2 max-md:!right-2 max-md:!top-auto max-md:!bottom-[calc(env(safe-area-inset-bottom)+8px)] max-md:!w-auto max-md:!min-w-0 max-md:!max-w-none max-md:!max-h-[75dvh] max-md:overflow-y-auto max-md:rounded-2xl max-md:p-2 max-md:animate-[acture-sheet_0.3s_var(--ease-spring)] ${wide ? 'w-[400px] max-w-[calc(100vw-16px)] max-h-[calc(100dvh-16px)]' : 'min-w-[220px] max-w-[280px] max-h-[min(420px,70vh)]'} border border-border/70 bg-popover shadow-[0_1px_2px_rgb(0_0_0/0.06),0_10px_28px_rgb(0_0_0/0.14)]`}
       >
         {children}
       </div>
@@ -200,7 +206,10 @@ export function TodoView({
   }, [])
   const pickDayMode = (m: 'list' | 'timetable') => { setDayMode(m); safeSet('local', DAY_MODE_KEY, m) }
 
+  /** The height of the row just opened: on a phone the editor is a sheet, and this holds the row's place. */
+  const [openH, setOpenH] = useState(0)
   function open(id: number, focus = false) {
+    setOpenH((document.querySelector(`[data-todo-id="${id}"]`) as HTMLElement | null)?.offsetHeight ?? 0)
     if (openId !== null && openId !== id) closeEditor()
     setFocusTitle(focus)
     setOpenId(id)
@@ -237,6 +246,7 @@ export function TodoView({
     }
     setFocusTitle(true)
     setOpenId(DRAFT_ID)
+    setOpenH(0)
     setSel(DRAFT_ID)
   }
 
@@ -246,6 +256,7 @@ export function TodoView({
     startDraft({ asEvent: true, when: day, order: todos.reduce((m, t) => Math.min(m, t.order), 0) - 1 })
     setFocusTitle(true)
     setOpenId(DRAFT_ID)
+    setOpenH(0)
     setSel(DRAFT_ID)
   }
 
@@ -259,6 +270,7 @@ export function TodoView({
     startDraft({ ...base, ...changes })
     setFocusTitle(true)
     setOpenId(DRAFT_ID)
+    setOpenH(0)
     setSel(DRAFT_ID)
   }
 
@@ -497,6 +509,9 @@ export function TodoView({
   /** The to-do whose "move" menu is open (right-click, or a long press on a touch screen), and the ones it can move among. */
   const [rowMenu, setRowMenu] = useState<{ todo: Todo; pool: Todo[]; x: number; y: number } | null>(null)
   const rowPress = useRef<{ timer: number | null; fired: boolean }>({ timer: null, fired: false })
+  /** A row being swiped on a phone: where the finger started, and whether it is a sideways swipe (1) or a scroll (-1). */
+  const swipe = useRef<{ id: number; x: number; y: number; dir: 0 | 1 | -1 } | null>(null)
+  const [slide, setSlide] = useState<{ id: number; dx: number } | null>(null)
 
   /** One step up or down among the to-dos beside it. */
   function stepRow(t: Todo, pool: Todo[], dir: -1 | 1) {
@@ -513,6 +528,7 @@ export function TodoView({
     if (openId === t.id) {
       return (
         <TodoEditor
+          keep={openH}
           key={t.id}
           todo={t}
           lists={lists}
@@ -533,21 +549,42 @@ export function TodoView({
     const movable = !fixed && !(daySection && t.time)
     const pool = daySection ? siblings.filter((x) => !x.time && !x.prayerKey) : siblings.filter((x) => !x.prayerKey)
     const due = t.deadline && !t.done ? deadlineLabel(t.deadline, today) : null
+    const slid = slide?.id === t.id ? slide.dx : 0
+    const canLater = !fixed && !t.done && t.type === 'Task'
     return (
       <li
         key={t.id}
         data-todo-id={t.id}
         draggable={!fixed}
         onContextMenu={movable && pool.length > 1 ? (e) => { e.preventDefault(); setRowMenu({ todo: t, pool, x: e.clientX, y: e.clientY }) } : undefined}
-        onTouchStart={movable && pool.length > 1 ? (e) => {
+        onTouchStart={(e) => {
           const touch = e.touches[0]
+          swipe.current = { id: t.id, x: touch.clientX, y: touch.clientY, dir: 0 }
+          if (!(movable && pool.length > 1)) return
           rowPress.current.fired = false
           rowPress.current.timer = window.setTimeout(() => { rowPress.current.fired = true; setRowMenu({ todo: t, pool, x: touch.clientX, y: touch.clientY }) }, 550)
-        } : undefined}
-        onTouchMove={() => { if (rowPress.current.timer) window.clearTimeout(rowPress.current.timer) }}
+        }}
+        onTouchMove={(e) => {
+          if (rowPress.current.timer) window.clearTimeout(rowPress.current.timer)
+          const sw = swipe.current
+          if (!sw || sw.id !== t.id || sw.dir === -1) return
+          const dx = e.touches[0].clientX - sw.x, dy = e.touches[0].clientY - sw.y
+          // Sideways first and further than a wobble: a swipe. Up or down first: a scroll, left to the browser.
+          if (sw.dir === 0) sw.dir = Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) ? 1 : Math.abs(dy) > 10 ? -1 : 0
+          if (sw.dir === 1) setSlide({ id: t.id, dx: Math.max(-140, Math.min(140, dx < 0 && !canLater ? dx / 4 : dx)) })
+        }}
         onTouchEnd={(e) => {
           if (rowPress.current.timer) window.clearTimeout(rowPress.current.timer)
           if (rowPress.current.fired) e.preventDefault()
+          const dx = slide?.id === t.id ? slide.dx : 0
+          swipe.current = null
+          setSlide(null)
+          if (dx > SWIPE) complete(t)
+          // Later: a repeating one skips this time; anything else goes a day past where it is, never sooner.
+          else if (dx < -SWIPE && canLater) {
+            if (t.repeats && canSkip(t)) skip(t)
+            else patch(t.id, { when: addDays(t.when && t.when > today ? t.when : today, 1), evening: false })
+          }
         }}
         onDragStart={(e) => {
           setDragIds(picked.has(t.id) && picked.size > 1 ? [...picked] : [t.id])
@@ -570,8 +607,20 @@ export function TodoView({
           if (fixed) setSel(t.id)
           else open(t.id)
         }}
-        className={`${ROW} group/row select-none ${sel === t.id || picked.has(t.id) ? 'bg-primary/[0.12]' : 'hover:bg-foreground/[0.04]'}`}
+        style={slid ? { transform: `translateX(${slid}px)` } : undefined}
+        className={`${ROW} group/row select-none max-md:touch-pan-y ${slid ? 'bg-background' : 'transition-transform duration-200'} ${sel === t.id || picked.has(t.id) ? 'bg-primary/[0.12]' : 'hover:bg-foreground/[0.04]'}`}
       >
+        {/* What a swipe will do, in the space it opens: done to the right, tomorrow to the left. */}
+        {slid > 0 && (
+          <span aria-hidden style={{ width: slid }} className={`absolute right-full inset-y-0 flex items-center justify-center rounded-l-md text-white ${slid > SWIPE ? 'bg-green-500' : 'bg-green-500/50'}`}>
+            <Check className="w-5 h-5" strokeWidth={3} />
+          </span>
+        )}
+        {slid < 0 && canLater && (
+          <span aria-hidden style={{ width: -slid }} className={`absolute left-full inset-y-0 flex items-center justify-center rounded-r-md text-white ${slid < -SWIPE ? 'bg-amber-500' : 'bg-amber-500/50'}`}>
+            <CalendarClock className="w-5 h-5" />
+          </span>
+        )}
         {hint?.id === t.id && (
           <span className={`absolute left-2 right-2 h-0.5 rounded bg-primary ${hint.before ? '-top-px' : '-bottom-px'}`} />
         )}
@@ -786,10 +835,10 @@ export function TodoView({
    * back to the lists, then the title under it. The lists are the screen you
    * came from, not a drawer. The mic is in the island at the foot.
    */
-  const phoneBar = (
+  const phoneBar = isTabRoot(view) ? <div className="md:hidden h-4" /> : (
     <div className="md:hidden flex items-center h-9 -mx-1.5 mb-2">
-      <button onClick={onOpenMenu} aria-label="Back to lists" className="grid place-items-center w-11 h-11 -ml-1 rounded-md text-muted-foreground active:bg-foreground/[0.06]">
-        <ChevronLeft className="w-6 h-6" />
+      <button onClick={onOpenMenu} aria-label="Back to lists" className="flex items-center h-11 -ml-1 pr-2 rounded-md text-primary-ink active:opacity-60">
+        <ChevronLeft className="w-6 h-6" />Lists
       </button>
     </div>
   )
@@ -832,8 +881,8 @@ export function TodoView({
    * support the picture, not the other way round.
    */
   const empty = (title: string, text: string, tuck: TuckState = 'empty-garden') => (
-    <div className="flex min-h-[min(70vh,640px)] flex-col items-center justify-center gap-4 px-4 py-6 text-center text-muted-foreground animate-in fade-in zoom-in-90 duration-500">
-      <Tuck state={tuck} size={tuck === 'all-done' ? 380 : 320} decorative className="max-w-[88vw] !h-auto aspect-[320/300]" />
+    <div className="flex min-h-[min(70vh,640px)] max-md:min-h-0 max-md:-mb-24 flex-col items-center justify-center gap-4 max-md:gap-3 px-4 py-6 text-center text-muted-foreground animate-in fade-in zoom-in-90 duration-500">
+      <Tuck state={tuck} size={tuck === 'all-done' ? 380 : 320} decorative className="max-w-[88vw] max-md:max-w-[min(60vw,24dvh)] !h-auto aspect-[320/300]" />
       <div className="max-w-[44ch]">
         <b className="block mb-1 text-[length:calc(22px*var(--ts))] font-bold tracking-tight text-foreground">{title}</b>
         <span className="text-[length:calc(15px*var(--ts))] leading-snug">{text}</span>
@@ -944,7 +993,7 @@ export function TodoView({
           {all.length === 0 && todayEvents.length === 0
             ? settled.length > 0
               ? empty('Day complete.', 'Everything you had on today is settled. Nothing left to do.', 'all-done')
-              : empty('A clear day.', 'Say what needs to happen, or press N and type it: “call the bank 3pm”. For something you show up to, add it and switch it to Event.', 'empty-inbox')
+              : empty('A clear day.', 'Say what needs to happen, or type it: “call the bank 3pm”. For something you show up to, add it and switch it to Event.', 'empty-inbox')
             : rows(f.filter((t) => !t.evening), 'today', 'today')}
           {evening.length > 0 && (
             <>
@@ -992,7 +1041,7 @@ export function TodoView({
                   // The + dropped on a day starts a to-do for that day.
                   onDragOver={(e) => { if (plusDragging()) e.preventDefault() }}
                   onDrop={(e) => { if (plusDragging()) { e.preventDefault(); setPlusDragging(false); insertAt({ when: day }) } }}
-                  className={`flex items-baseline gap-2 mt-7 mb-1 pb-1.5 border-b border-border/80 ${items.length || dayEvents.length ? '' : 'opacity-55'}`}
+                  className={`flex items-baseline gap-2 mt-7 mb-1 pb-1.5 border-b border-border/80 ${items.length || dayEvents.length ? '' : 'opacity-55 max-md:mt-3'}`}
                 >
                   <span className="text-[length:calc(22px*var(--ts))] font-bold leading-none tracking-tight min-w-[26px]">{d.getDate()}</span>
                   <span className="text-[length:calc(13px*var(--ts))] font-semibold text-muted-foreground">{i === 0 ? 'Tomorrow' : DAYS[d.getDay()]}</span>
@@ -1421,7 +1470,7 @@ export function TodoView({
             return (
               <div className="px-1 pb-1">
                 <input
-                  autoFocus
+                  autoFocus={finePointer()}
                   value={jump}
                   onChange={(e) => setJump(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); apply() } }}
@@ -1618,7 +1667,7 @@ export function TodoView({
         <PopHead>Move {all.length > 1 ? `${all.length} to-dos ` : ''}to</PopHead>
         <div className="px-1 pb-1">
           <input
-            autoFocus
+            autoFocus={finePointer()}
             value={quickFilter}
             onChange={(e) => setQuickFilter(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && firstFit) { e.preventDefault(); setQuickFilter(''); set({ listId: firstFit.id }) } }}
@@ -1644,8 +1693,8 @@ export function TodoView({
   const entering = useEntering(`${view}:${ready}`)
 
   return (
-    <div ref={scroller} className="h-full overflow-y-auto flex flex-col">
-      <div data-enter={entering ? '' : undefined} className={`${column} flex-1 pt-10 max-md:pt-2 pb-16 max-md:pb-36 text-[length:calc(14px*var(--ts))] max-md:text-[length:calc(16px*var(--ts))] `}>
+    <div ref={scroller} className="h-full overflow-y-auto overflow-x-hidden flex flex-col">
+      <div data-enter={entering ? '' : undefined} className={`${column} flex-1 pt-10 max-md:pt-[calc(env(safe-area-inset-top)+0.5rem)] pb-16 ${view === 'today' && dayMode === 'timetable' ? 'max-md:pb-3' : 'max-md:pb-24'} text-[length:calc(14px*var(--ts))] max-md:text-[length:calc(16px*var(--ts))] `}>
         {phoneBar}
         {!ready && down ? (
           // The server is not answering: say so, kindly, with a way to try again.
@@ -1685,17 +1734,15 @@ export function TodoView({
         takes the open to-do card's edges, so it reads as part of the list.
       */}
       {dock && (
-        <div className="group sticky bottom-0 z-10 pointer-events-none">
+        // On a phone it takes no room (the + floats over the foot of the page, so the hours run to the tab bar), and sits above the timetable's now line.
+        <div className="group sticky bottom-0 z-10 max-md:z-40 max-md:h-0 pointer-events-none">
           {/* A phone adds with its thumb: the round button, bottom right —
               stepping aside while the assistant's island is up. */}
-          {!list?.done && view !== 'logbook' && openId === null && (
-            <div className={`${column} md:hidden flex items-center justify-end gap-3 pb-[calc(env(safe-area-inset-bottom)+12px)]`}>
+          {!list?.done && view !== 'logbook' && openId === null && !(view === 'today' && dayMode === 'timetable') && (
+            <div className={`${column} md:hidden absolute inset-x-0 bottom-0 flex items-center justify-end gap-3 pb-3`}>
               {/* Voice first: the mic is the main button, the plus is the quiet one beside it. Both step aside for the assistant's island. */}
               <button onClick={() => newTodo()} aria-label="New to-do" className="pointer-events-auto grid place-items-center w-[52px] h-[52px] rounded-full border border-border/70 bg-card text-foreground shadow-[0_2px_10px_rgb(0_0_0/0.18)] active:scale-95 transition-[opacity,scale] duration-200 group-has-[[data-island]]:opacity-0 group-has-[[data-island]]:scale-75 group-has-[[data-island]]:pointer-events-none">
                 <Plus className="w-7 h-7" strokeWidth={2.2} />
-              </button>
-              <button onClick={() => startListening()} aria-label="Tell Tuck" className="pointer-events-auto grid place-items-center w-[60px] h-[60px] rounded-full bg-primary text-primary-foreground shadow-[0_2px_10px_rgb(0_0_0/0.25)] active:scale-95 transition-[opacity,scale] duration-200 group-has-[[data-island]]:opacity-0 group-has-[[data-island]]:scale-75 group-has-[[data-island]]:pointer-events-none">
-                <Mic className="w-7 h-7" strokeWidth={2.2} />
               </button>
             </div>
           )}
@@ -1704,7 +1751,7 @@ export function TodoView({
             column, there only while in use (Tell Tuck, in the sidebar).
             It rises over the list, and over the round button on a phone.
           */}
-          <div className={`${column} absolute inset-x-0 bottom-0 z-10 pb-6 max-md:pb-[calc(env(safe-area-inset-bottom)+12px)]`}>{dock}</div>
+          <div className={`${column} absolute inset-x-0 bottom-0 z-10 pb-6 max-md:pb-3`}>{dock}</div>
         </div>
       )}
       {picked.size > 1 && (

@@ -12,6 +12,7 @@ import { UndoProvider } from '@/components/undo/UndoProvider'
 import { TodosProvider } from '@/components/todos/TodosProvider'
 import { Sidebar } from '@/components/todos/Sidebar'
 import { TodoView } from '@/components/todos/TodoView'
+import { TabBar } from '@/components/todos/TabBar'
 import { QuickFind } from '@/components/todos/QuickFind'
 import { TodayCards } from '@/components/todos/TodayCards'
 import { TuckStatus } from '@/components/tuck/TuckStatus'
@@ -310,6 +311,7 @@ export default function Home() {
             />
           </>
         )}
+        <TabBar view={view} listsOpen={mobileNavOpen} onSelect={select} onLists={() => setMobileNavOpen(true)} />
       </div>
 
       {/* Tuck's word on what is happening behind the screen: ticks, new proposals, saving, offline. */}

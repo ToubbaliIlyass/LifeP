@@ -93,8 +93,10 @@ function dropChanges(todo: Todo, target: string, today: string): Partial<Todo> |
 }
 
 /* Things' sidebar: small type, tight rows, an icon column that every label lines up behind. */
+ /** On a phone, each group of lists is a card, rows parted by hairlines, as in iOS's own lists. */
+const GROUP = 'max-md:mb-5 max-md:overflow-hidden max-md:rounded-2xl max-md:border max-md:border-border/50 max-md:bg-card max-md:divide-y max-md:divide-border/50'
 const TOOL = 'grid place-items-center w-7 h-7 max-md:w-11 max-md:h-11 rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05]'
-const ROW = 'flex items-center gap-2 max-md:gap-3 w-full px-2 py-[3.5px] max-md:min-h-11 max-md:py-2 rounded-md text-[length:calc(13.5px*var(--ts))] max-md:text-[length:calc(16px*var(--ts))] leading-5 text-left select-none'
+const ROW = 'flex items-center gap-2 max-md:gap-3 w-full px-2 py-[3.5px] max-md:min-h-[50px] max-md:py-2 max-md:px-4 max-md:rounded-none rounded-md text-[length:calc(13.5px*var(--ts))] max-md:text-[length:calc(16px*var(--ts))] leading-5 text-left select-none'
 
 export const MENU_ITEM = 'flex w-full items-center gap-2.5 rounded-[7px] px-2.5 py-[7px] text-left text-[length:calc(14px*var(--ts))] hover:bg-foreground/[0.06] focus-visible:bg-foreground/[0.06] outline-none max-md:py-3 max-md:text-[length:calc(16px*var(--ts))]'
 
@@ -118,12 +120,12 @@ export function ContextMenu({ at, onClose, children }: { at: { x: number; y: num
   }, [onClose])
   return (
     <>
-      <div className="fixed inset-0 z-[70]" onMouseDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} />
+      <div className="fixed inset-0 z-[70] max-md:bg-black/30 max-md:animate-[acture-fade_0.2s_ease-out]" onMouseDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }} />
       <div
         ref={ref}
         role="menu"
         style={{ left: pos?.left ?? at.x, top: pos?.top ?? at.y, visibility: pos ? 'visible' : 'hidden' }}
-        className="fixed z-[71] w-[230px] rounded-xl border border-border/70 bg-popover p-1.5 shadow-xl max-md:w-[min(280px,calc(100vw-1.5rem))]"
+        className="fixed z-[71] w-[230px] rounded-xl border border-border/70 bg-popover p-1.5 shadow-xl max-md:!left-2 max-md:!right-2 max-md:!top-auto max-md:!bottom-[calc(env(safe-area-inset-bottom)+8px)] max-md:!w-auto max-md:!min-w-0 max-md:!max-w-none max-md:!max-h-[75dvh] max-md:overflow-y-auto max-md:rounded-2xl max-md:p-2 max-md:animate-[acture-sheet_0.3s_var(--ease-spring)]"
       >
         {children}
       </div>
@@ -408,7 +410,7 @@ export function Sidebar({
     const left = todos.filter((t) => t.listId === p.id && t.type === 'Task' && !t.done).length
     const area = p.areaId ? areaOf.get(p.areaId) : undefined
     return (
-      <a key={p.id} href={`#${target}`} onClick={follow(target)} {...menuProps(p)} aria-current={view === target ? 'page' : undefined} className={rowClass(target, `${indent ? 'max-md:pl-5 md:pl-4' : ''} ${hintClass(p)}`)} {...dropProps(target)} {...listDnd(p, dropProps(target))}>
+      <a key={p.id} href={`#${target}`} onClick={follow(target)} {...menuProps(p)} aria-current={view === target ? 'page' : undefined} className={rowClass(target, `${indent ? 'max-md:pl-10 md:pl-4' : ''} ${hintClass(p)}`)} {...dropProps(target)} {...listDnd(p, dropProps(target))}>
         <ProgressRing value={progress(p, todos)} size={14} className={`mx-px ${area ? areaTone(area) : 'text-muted-foreground'}`} />
         {nameOf(p, 'Untitled project')}
         {p.hideFromToday && <EyeOff aria-label="Hidden from Today" className="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />}
@@ -447,25 +449,36 @@ export function Sidebar({
         className={`
           relative flex flex-col min-h-0 w-[var(--sb)] shrink-0 bg-sidebar border-r border-border/60
           max-md:fixed max-md:inset-0 max-md:z-50 max-md:w-full max-md:border-r-0
-          max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)]
+          max-md:pt-[env(safe-area-inset-top)] max-md:pb-[calc(54px+env(safe-area-inset-bottom))]
           max-md:touch-pan-y max-md:transition-transform max-md:duration-[400ms] max-md:ease-[var(--ease-spring)] max-md:will-change-transform motion-reduce:transition-none
           ${open ? '' : 'max-md:-translate-x-[102%]'} ${slim ? 'md:hidden' : ''}
         `}
       >
         <ResizeHandle />
         {/* touch-action only counts up to the nearest scroller, so the list needs pan-y itself or the browser takes the sideways swipe (useDrawerSwipe). */}
-        <nav className="flex-1 min-h-0 overflow-y-auto px-2.5 pt-3 pb-3 max-md:touch-pan-y">
-          {standard('inbox', c.inbox)}
-          <div className="h-3" />
-          {standard('today', c.today, c.due)}
-          {standard('upcoming')}
-          {standard('anytime')}
-          {standard('someday')}
-          <div className="h-3" />
-          {standard('logbook')}
-          <div className="h-3" />
+        <nav className="flex-1 min-h-0 overflow-y-auto px-2.5 pt-3 pb-3 max-md:px-4 max-md:touch-pan-y">
+          {/* A phone's lists screen is its own page: a large title, and the app's controls beside it. */}
+          <div className="md:hidden flex items-center gap-1 pt-3 pb-4">
+            <h1 className="flex-1 text-[length:calc(30px*var(--ts))] font-bold tracking-tight">Lists</h1>
+            <button onClick={onQuickFind} aria-label="Quick Find" className={TOOL}><Search className="w-5 h-5" /></button>
+            <button onClick={() => onSelect('settings')} aria-label="Settings" className={TOOL}><SlidersHorizontal className="w-5 h-5" /></button>
+          </div>
+          <div className={GROUP}>
+            {standard('inbox', c.inbox)}
+            <div className="h-3 max-md:hidden" />
+            {/* On a phone Today and Upcoming are tabs (TabBar). */}
+            <div className="contents max-md:hidden">
+              {standard('today', c.today, c.due)}
+              {standard('upcoming')}
+            </div>
+            {standard('anytime')}
+            {standard('someday')}
+            <div className="h-3 max-md:hidden" />
+            {standard('logbook')}
+          </div>
+          <div className="h-3 max-md:hidden" />
 
-          {loose.map((p) => project(p))}
+          {loose.length > 0 && <div className={GROUP}>{loose.map((p) => project(p))}</div>}
           {areas.map((a, i) => {
             const target = `area:${a.id}`
             const inside = projects.filter((p) => p.areaId === a.id)
@@ -477,8 +490,8 @@ export function Sidebar({
             // Space only parts groups: after loose projects, or after an area whose projects show. Folded areas sit together like the views above.
             const gap = i === 0 ? loose.length > 0 : shownIn(areas[i - 1]).length > 0
             return (
-              <div key={a.id}>
-                <div className={`group/area relative ${gap ? 'mt-3' : ''}`}>
+              <div key={a.id} className={GROUP}>
+                <div className={`group/area relative ${gap ? 'mt-3 max-md:mt-0' : ''}`}>
                   <a href={`#${target}`} onClick={follow(target)} {...menuProps(a)} aria-current={view === target ? 'page' : undefined} className={rowClass(target, `font-bold pr-9 max-md:pr-12 ${view === target || over === target ? '' : 'group-hover/area:bg-foreground/[0.04]'} ${hintClass(a)}`)} {...base} {...dnd}
                     onDragOver={(e) => { springOpen(a.id); dnd.onDragOver(e) }}>
                     <AreaIcon area={a} />
@@ -504,6 +517,14 @@ export function Sidebar({
               </div>
             )
           })}
+          {/* New List, on a phone: the two kinds side by side at the end of the lists, no menu to open. */}
+          <div className="md:hidden grid grid-cols-2 gap-3 pb-2">
+            {(['project', 'area'] as const).map((kind) => (
+              <button key={kind} onClick={() => addList(kind)} className="flex h-12 items-center justify-center gap-2 rounded-2xl border border-border/50 bg-card font-medium text-muted-foreground active:bg-foreground/[0.05]">
+                {kind === 'project' ? <ProgressRing value={0} size={16} /> : <Folder className="w-4 h-4" />}New {kind}
+              </button>
+            ))}
+          </div>
         </nav>
 
         {/* The way in to the assistant, on every screen: say it (the big
@@ -512,7 +533,7 @@ export function Sidebar({
             keyboard and paperclip are the same size and gap as the sun and
             settings below, so the two rows' icons stand in columns. */}
         {/* While New List's menu is open it stands in this row's place, so the row steps aside rather than peek out around it. */}
-        <div className={`mb-2 shrink-0 flex h-[45px] items-center gap-0.5 px-2.5 transition-opacity duration-150 motion-reduce:transition-none ${adding ? 'opacity-0 pointer-events-none' : ''}`} inert={adding} {...{ [ASSISTANT_TRIGGER]: '' }}>
+        <div className={`max-md:hidden mb-2 shrink-0 flex h-[45px] items-center gap-0.5 px-2.5 transition-opacity duration-150 motion-reduce:transition-none ${adding ? 'opacity-0 pointer-events-none' : ''}`} inert={adding} {...{ [ASSISTANT_TRIGGER]: '' }}>
           <button
             onClick={() => onCapture('listen')}
             className={`${BTN_PRIMARY} flex-1 min-w-0 mr-1.5`}
@@ -537,7 +558,7 @@ export function Sidebar({
         {/* One line at the foot, as in Things: add a list on the left, the
             app's own controls as quiet icons on the right. */}
         {/* Exactly as tall as the list's bottom toolbar (TodoView), so the two lines meet across the window. */}
-        <div className="relative flex items-center gap-0.5 px-2.5 h-[45px] shrink-0 border-t border-border/70">
+        <div className="max-md:hidden relative flex items-center gap-0.5 px-2.5 h-[45px] shrink-0 border-t border-border/70">
           {adding && (
             <>
               <div className="fixed inset-0 z-40" onClick={() => setAdding(false)} />
