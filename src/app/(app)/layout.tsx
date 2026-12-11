@@ -95,6 +95,7 @@ export default function AppLayout({
     <html
       lang="en"
       className={`${inter.variable} h-full antialiased`}
+      data-app
       suppressHydrationWarning
     >
       <head>
