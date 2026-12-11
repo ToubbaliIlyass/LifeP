@@ -46,7 +46,7 @@ self.addEventListener('push', (event) => {
     body: r.body || '',
     tag: r.tag || 'acture',
     icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    badge: '/icons/badge-96.png',
     data: r,
     actions,
     requireInteraction: !!r.kind,
