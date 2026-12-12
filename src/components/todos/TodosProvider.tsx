@@ -156,9 +156,16 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
   const draftRef = useRef<Todo | null>(null)
   useEffect(() => { draftRef.current = draft }, [draft])
   useEffect(() => {
+    /** Reminders rung in the island this session, by key: each stays up until put away, so it is taken down once it stops being true. */
+    const rung = new Map<string, string>()
     const check = () => {
       const now = momentNow()
       const all = remindersIn({ todos: todosRef.current, events: eventsRef.current, lists: listsRef.current, date: now.slice(0, 10), prefs: prefsRef.current })
+      // Yesterday's reminder (the app left open overnight), or one whose to-do was ticked, moved or deleted: gone.
+      const live = new Set(all.map((r) => r.key))
+      for (const [key, at] of rung) {
+        if (at.slice(0, 10) < now.slice(0, 10) || !live.has(key)) { toastDismiss(`reminder-${key}`); rung.delete(key) }
+      }
       const shown = (r: Reminder) => !!safeGet('local', `acture-reminded:${r.key}`)
       // Anything set by hand from earlier today counts: a missed reminder still says so.
       // An automatic one only near its moment, or opening the app at night would ring the whole day at once.
@@ -166,6 +173,7 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
         .filter((r) => r.at.slice(0, 10) === now.slice(0, 10) && (!r.auto || r.kind === 'summary' || r.at > shift(now, -15)))
       for (const r of due) {
         safeSet('local', `acture-reminded:${r.key}`, '1')
+        rung.set(r.key, r.at)
         remindRef.current(r)
         if (!pushIsOn()) systemNotification(r)
       }
