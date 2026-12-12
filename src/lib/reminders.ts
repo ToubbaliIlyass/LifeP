@@ -25,10 +25,11 @@
  */
 import type { DayEvent, Todo, TodoList, TodosPayload } from './todos'
 import { isToday } from './todo-views'
+import { DEFAULT_MINUTES } from './timetable'
 
 /** The automatic reminders, from Settings: each null when it is off. */
 export interface ReminderPrefs {
-  /** HH:MM on a to-do's do date, for one with no time; one with a time reminds at it. */
+  /** HH:MM on a to-do's do date, for one with no time; one with a time reminds when it ends. */
   doDateAt: string | null
   /** Days before a deadline (0 = on the day), at deadlineAt. */
   deadlineDays: number | null
@@ -92,7 +93,11 @@ function forTodo(t: Todo, prefs?: ReminderPrefs): Reminder[] {
   if (t.remindAt) add(t.remindAt, `Reminder · ${t.remindAt.slice(11)}`)
   if (t.snoozedUntil) add(t.snoozedUntil, 'Snoozed reminder')
   if (prefs && t.type === 'Task' && !t.noAutoRemind) {
-    if (timed) add(timed, `Now · ${t.time}`, true)
+    // One with a time asks once it is over — when "Done" can be true — at the end of its block on the timetable.
+    if (timed) {
+      const end = shift(timed, t.minutes && t.minutes > 0 ? t.minutes : DEFAULT_MINUTES)
+      add(end, `Ended · ${t.time}–${end.slice(11)}`, true)
+    }
     else if (t.when && prefs.doDateAt) add(`${t.when}T${prefs.doDateAt}`, 'On today’s list', true)
     if (t.deadline && prefs.deadlineDays !== null) {
       const n = prefs.deadlineDays

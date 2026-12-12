@@ -70,9 +70,14 @@ test('an event snoozed comes back once, on the day it was snoozed to', () => {
 
 const prefs = reminderPrefs({})
 
-test('automatic: a to-do on its do date, at the default time or at its own', () => {
+test('automatic: a to-do on its do date, at the default time, or when its own time is over', () => {
   const rs = remindersIn({ todos: [todo({}), todo({ id: 2, time: '14:00' })], events: [], prefs })
-  assert.deepEqual(rs.map((r) => [r.id, r.at, r.auto]), [[1, '2026-10-18T09:00', true], [2, '2026-10-18T14:00', true]])
+  assert.deepEqual(rs.map((r) => [r.id, r.at, r.auto]), [[1, '2026-10-18T09:00', true], [2, '2026-10-18T14:30', true]])
+})
+
+test('automatic: a timed to-do asks at its end, not its start — across midnight if need be', () => {
+  const rs = remindersIn({ todos: [todo({ time: '14:00', minutes: 90 }), todo({ id: 2, time: '23:30', minutes: 60 })], events: [], prefs })
+  assert.deepEqual(rs.map((r) => [r.id, r.at, r.body]), [[1, '2026-10-18T15:30', 'Ended · 14:00–15:30'], [2, '2026-10-19T00:30', 'Ended · 23:30–00:30']])
 })
 
 test('automatic: ahead of a deadline, and kept off by noAutoRemind', () => {
