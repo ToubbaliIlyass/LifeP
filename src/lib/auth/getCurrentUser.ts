@@ -52,11 +52,9 @@ export const viaToken = () => acting.getStore() !== undefined
  * an integer userId, so the Supabase identity is linked to a local user row
  * rather than replacing it — existing data keeps the id it already has.
  *
- * The first allowed sign-in claims an unlinked existing row (so the data
- * built up before auth existed stays owned by its actual owner) and only
- * creates a new row if there is nothing to claim. The allowlist is what
- * makes that safe: without it, whoever signed in first would inherit the
- * database.
+ * The first allowed sign-in ever claims an unlinked existing row (so the
+ * data built up before auth existed stays owned by its actual owner). Once
+ * any row is linked, every new sign-in gets a fresh row of its own.
  */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
   const asToken = acting.getStore()
@@ -85,9 +83,11 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   const linked = await db.select().from(users).where(eq(users.authId, authId)).get()
   if (linked) return { id: linked.id, name: linked.name, email: linked.email }
 
-  // Not linked yet — claim the earliest row that has no identity attached.
-  const unlinked = await db.select().from(users).all()
-  const claimable = unlinked.filter((u) => !u.authId).sort((a, b) => a.id - b.id)[0]
+  // Not linked yet. Only the very first sign-in, before anyone is linked, claims the earliest
+  // unlinked row (the data from before auth). After that, everyone new gets a row of their own:
+  // a second person must never inherit a leftover row and the data under it.
+  const all = await db.select().from(users).all()
+  const claimable = all.some((u) => u.authId) ? undefined : all.filter((u) => !u.authId).sort((a, b) => a.id - b.id)[0]
 
   if (claimable) {
     const updated = await db
