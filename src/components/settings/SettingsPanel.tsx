@@ -22,7 +22,7 @@ import { METHODS } from '@/lib/prayer-times'
 export type { Settings } from '@/lib/settings'
 import type { Settings } from '@/lib/settings'
 import { clockSkew, clockZone, FIXED_ZONES, instantNow, setClockZone } from '@/lib/wallclock'
-import { offsetLabel, offsetMinutes, systemZone } from '@/lib/zone-offset'
+import { isTimeZone, offsetLabel, offsetMinutes, systemZone } from '@/lib/zone-offset'
 import { useWallNow } from '@/lib/useWallNow'
 import { todayStr } from '@/lib/date'
 import { notifyDataChanged } from '@/lib/dataSignal'
@@ -318,9 +318,9 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
   const deviceZone = systemZone() ?? 'Etc/UTC'
   const usedZone = clockZone() ?? deviceZone
   const wallTime = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
-  const pinSameAsAuto = !!settings.timeZoneOverride && offsetNow(settings.timeZoneOverride) === offsetNow(deviceZone)
+  const pinSameAsAuto = isTimeZone(settings.timeZoneOverride) && offsetNow(settings.timeZoneOverride) === offsetNow(deviceZone)
   // Pushed reminders go by the saved zone; another device may have saved a different one.
-  const remindersElsewhere = !settings.timeZoneOverride && !!settings.timeZone && offsetNow(settings.timeZone) !== offsetNow(deviceZone) ? settings.timeZone : null
+  const remindersElsewhere = !settings.timeZoneOverride && isTimeZone(settings.timeZone) && offsetNow(settings.timeZone) !== offsetNow(deviceZone) ? settings.timeZone : null
   const skewMinutes = Math.round(clockSkew() / 60_000)
   const pinZone = (zone: string | null) => {
     setClockZone(zone)
