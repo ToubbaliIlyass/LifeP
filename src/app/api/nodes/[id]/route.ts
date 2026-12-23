@@ -1,5 +1,6 @@
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
 import { getNodeById, deleteNode, getEdges } from '@/lib/graph/queries'
+import { ownBlocks } from '@/lib/task-time'
 import { prayerKeyOf } from '@/lib/prayers'
 
 export async function DELETE(
@@ -28,6 +29,9 @@ export async function DELETE(
     (e) => e.sourceId === nodeId || e.targetId === nodeId,
   )
 
+  // The slots kept for this to-do alone go with it, or they would hold their hours for nothing.
+  const slots = existing.type === 'Task' ? await ownBlocks(user.id, nodeId) : []
+  for (const b of slots) await deleteNode(user.id, b.id)
   await deleteNode(user.id, nodeId)
 
   return Response.json({
@@ -35,6 +39,7 @@ export async function DELETE(
     deleted: {
       type: existing.type,
       properties: existing.properties,
+      slots: slots.map((b) => b.properties),
       edges: attached.map((e) => ({
         sourceId: e.sourceId,
         targetId: e.targetId,

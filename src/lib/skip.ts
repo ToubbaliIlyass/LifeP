@@ -33,6 +33,16 @@ export function ruleOf(p: Props): Rule | null {
   return { frequency: r.frequency, daysOfWeek: days.length ? days : null }
 }
 
+/**
+ * The day the round after `from` falls on: the first the rule has from today
+ * on, and always after `from` itself. Missed rounds are not queued up.
+ */
+export function nextRoundOn(from: string, today: string, frequency: string, daysOfWeek: number[] | null): string {
+  // Weekly with no day named comes back on the weekday it was on.
+  const days = frequency === 'weekly' && !daysOfWeek?.length ? [new Date(from + 'T00:00:00').getDay()] : daysOfWeek
+  return nextDueDate(from < today ? addDays(today, -1) : from, frequency, days)
+}
+
 export function skipsOf(p: Props): Skip[] {
   if (!Array.isArray(p.skipped)) return []
   return p.skipped.flatMap((s) => {
@@ -62,7 +72,7 @@ export function skipOccurrence(p: Props, today: string, expected?: string): Skip
   if (!from) return { ok: false, reason: 'no-day' }
   if (expected !== undefined && expected !== from) return { ok: false, reason: 'moved' }
 
-  const to = nextDueDate(from < today ? addDays(today, -1) : from, rule.frequency, rule.daysOfWeek)
+  const to = nextRoundOn(from, today, rule.frequency, rule.daysOfWeek)
   // A deadline is where a repeating to-do stops; skipping the last one has nowhere to go.
   const deadline = typeof p.deadline === 'string' ? p.deadline : null
   if (deadline && to > deadline) return { ok: false, reason: 'last' }

@@ -1,5 +1,4 @@
 import { createEdge, createNode, getEdges, getNodeById, getNodes, updateNode } from '@/lib/graph/queries'
-import { todayStr } from '@/lib/date'
 import { toMinutes, fromMinutes, DEFAULT_TASK_MINUTES } from '@/lib/schedule'
 import { doneDatesOf, prayerKeyOf, withPrayerDone } from '@/lib/prayers'
 import { recordSignal, seriesOf } from '@/lib/availability'
@@ -212,7 +211,8 @@ async function reflectOnCalendar(
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
-export async function logActivity(userId: number, input: LogInput, today = todayStr()): Promise<LogResult> {
+/** `today` is the user's own day (src/lib/clock.ts), for a report that names none and for a repeating to-do's next round. */
+export async function logActivity(userId: number, input: LogInput, today: string): Promise<LogResult> {
   const what = input.what.trim()
   if (!what) return { logged: false, matched: null, markedDone: false, plannedFor: null, reflected: null, error: 'Say what was done.' }
 

@@ -93,3 +93,80 @@ test('ordinary words around ranges are left alone', () => {
     assert.equal(e.until, null, text)
   }
 })
+
+test('a bare hour from 1 to 6 is the afternoon; anything that says otherwise is taken at its word', () => {
+  const cases: [string, string, string | null, string | null][] = [
+    // line, title, day, time
+    ['dentist at 3', 'dentist', null, '15:00'],
+    ['call mom at 5 tomorrow', 'call mom', '2026-10-16', '17:00'],
+    ['call mom tomorrow at 5', 'call mom', '2026-10-16', '17:00'],
+    ['dentist on friday at 3', 'dentist', '2026-10-16', '15:00'],
+    ['dentist at 3:30', 'dentist', null, '15:30'],
+    ['standup at 9', 'standup', null, '09:00'],
+    ['lunch at 12', 'lunch', null, '12:00'],
+    ['taxi at 3am', 'taxi', null, '03:00'],
+    ['taxi at 03:00', 'taxi', null, '03:00'],
+    ['taxi at 05:30 tomorrow', 'taxi', '2026-10-16', '05:30'],
+    ['run at 5 in the morning', 'run', null, '05:00'],
+    ['run 5 in the morning', 'run', TODAY, '05:00'],
+    ['call Sara at 8 in the evening', 'call Sara', null, '20:00'],
+    ['pray fajr at 5', 'pray fajr', null, '05:00'],
+    ['Suhoor at 4 tomorrow', 'Suhoor', '2026-10-16', '04:00'],
+    ['wake up at 6', 'wake up', null, '06:00'],
+    ['run every morning at 6', 'run', null, '06:00'],
+    ['pray asr at 4', 'pray asr', null, '16:00'],
+  ]
+  for (const [line, title, when, time] of cases) {
+    const e = parseEntry(line, TODAY)!
+    assert.deepEqual([e.title, e.when, e.time], [title, when, time], line)
+  }
+  // The preview says the same time that will be saved.
+  assert.ok(parseEntry('dentist at 3', TODAY)!.pieces.includes('at 15:00'))
+})
+
+test('ranges with bare hours land in the right half of the day', () => {
+  const cases: [string, string, string, number][] = [
+    ['shift from 9 to 5', '09:00', '17:00', 480],
+    ['study from 2 to 4', '14:00', '16:00', 120],
+    ['study from 2 to 4pm', '14:00', '16:00', 120],
+    ['work from 11 to 1', '11:00', '13:00', 120],
+    ['gym from 6 to 8', '18:00', '20:00', 120],
+    ['shift from 6 to 2', '06:00', '14:00', 480],
+    ['run from 5 to 7am', '05:00', '07:00', 120],
+    ['run 5-6am', '05:00', '06:00', 60],
+    ['lab 2-4pm', '14:00', '16:00', 120],
+    ['lab 2:30-4', '14:30', '16:00', 90],
+    ['guard from 03:00 to 5', '03:00', '05:00', 120],
+    ['run from 5am to 6', '05:00', '06:00', 60],
+    ['call at 3 till 4', '15:00', '16:00', 60],
+  ]
+  for (const [line, start, end, minutes] of cases) {
+    const e = parseEntry(line, TODAY)!
+    assert.deepEqual([e.time, e.endTime, e.minutes], [start, end, minutes], line)
+  }
+})
+
+test('the 1st, this weekend and 27/12 are days; floors, fractions and 24/7 are not', () => {
+  const days: [string, string, string | null, string | null][] = [
+    // line, title, when, deadline
+    ['pay rent on the 1st', 'pay rent', '2026-11-01', null],
+    ['pay rent on the 20th at 3', 'pay rent', '2026-10-20', null],
+    ['party on the 31st', 'party', '2026-10-31', null],
+    ['report due the 5th', 'report', null, '2026-11-05'],
+    ['visa by the 1st of january', 'visa', null, '2027-01-01'],
+    ['clean the garage this weekend', 'clean the garage', '2026-10-17', null],
+    ['flight on 27/12', 'flight', '2026-12-27', null],
+    ['flight 27/12', 'flight', '2026-12-27', null],
+    ['tax due 3/2', 'tax', null, '2027-02-03'],
+  ]
+  for (const [line, title, when, deadline] of days) {
+    const e = parseEntry(line, TODAY)!
+    assert.deepEqual([e.title, e.when, e.deadline], [title, when, deadline], line)
+  }
+  for (const line of ['meet Omar on the 2nd floor', 'support 24/7', 'add 1/2 cup sugar', 'read chapter 1/2', 'do 1st draft', 'plan the weekend', 'fix 30/2']) {
+    const e = parseEntry(line, TODAY)!
+    assert.deepEqual([e.title, e.when, e.time], [line, null, null], line)
+  }
+  assert.equal(parseEntry('party on the 31st', '2026-11-02')!.when, '2026-12-31', 'November has no 31st')
+  assert.equal(parseEntry('tidy this weekend', '2026-10-18')!.when, '2026-10-18', 'on Sunday, this weekend is today')
+})
