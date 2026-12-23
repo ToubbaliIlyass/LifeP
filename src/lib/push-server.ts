@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import { db, getDb } from '@/lib/db'
 import { nodes, users } from '@/lib/db/schema'
 import type { Node } from '@/lib/db/schema'
-import { createNode, deleteNode, getEdges, getNodes, updateNode } from '@/lib/graph/queries'
+import { deleteNode, getEdges, getNodes, updateNode } from '@/lib/graph/queries'
 import { readSettings, writeSettings } from '@/lib/settings'
 import { momentIn, zoneFor } from '@/lib/clock'
 import { buildTodos, TODO_TYPES } from '@/lib/todos'
@@ -66,7 +66,17 @@ export async function saveDevice(userId: number, sub: PushSubscription, label: s
   const had = existing && asSubscription(existing.properties as Record<string, unknown>)
   if (had && had.keys.p256dh === sub.keys.p256dh && had.keys.auth === sub.keys.auth) return
   if (existing) await updateNode(userId, existing.id, props)
-  else await createNode(userId, PUSH_TYPE, props)
+  // Decided by the database: two tabs opening at once would each make one, and every reminder would come twice.
+  else await getDb().run(sql`insert into nodes (user_id, type, properties)
+    select ${userId}, ${PUSH_TYPE}, ${JSON.stringify(props)}
+    where not exists (select 1 from nodes where user_id = ${userId} and type = ${PUSH_TYPE} and json_extract(properties, '$.endpoint') = ${sub.endpoint})`)
+}
+
+/** The user's devices, each once even if it was written down twice. */
+async function devicesOf(userId: number): Promise<Node[]> {
+  const endpoint = (n: Node) => (n.properties as Record<string, unknown>).endpoint
+  const all = await getNodes(userId, { type: PUSH_TYPE })
+  return all.filter((n, i) => all.findIndex((m) => endpoint(m) === endpoint(n)) === i)
 }
 
 /** Forgets a device — turned off, or gone. */
@@ -101,7 +111,7 @@ async function deliver(userId: number, device: Node, payload: PushPayload, ttlSe
 /** Sends to every device the user has; drops the ones the push service says are gone. */
 export async function sendToUser(userId: number, payload: PushPayload): Promise<{ sent: number; gone: number }> {
   if (!configure()) return { sent: 0, gone: 0 }
-  const outcomes = await Promise.all((await getNodes(userId, { type: PUSH_TYPE })).map((d) => deliver(userId, d, payload, 15 * 60, viaWebPush)))
+  const outcomes = await Promise.all((await devicesOf(userId)).map((d) => deliver(userId, d, payload, 15 * 60, viaWebPush)))
   return { sent: outcomes.filter((o) => o === 'sent').length, gone: outcomes.filter((o) => o === 'gone').length }
 }
 
@@ -188,7 +198,7 @@ export async function dispatchFor(userId: number, at: Date = new Date(), send: S
 
   const live = new Set(reminders.map((r) => r.key))
   const fresh: Owed[] = claimed.map((r) => ({ payload: payloadFor(r), until: at.getTime() + lastsSeconds(r) * 1000 }))
-  await Promise.all((await getNodes(userId, { type: PUSH_TYPE })).map(async (device) => {
+  await Promise.all((await devicesOf(userId)).map(async (device) => {
     let owed = owedOn(device)
     if (owed.length) {
       // Taken off before it is sent, for the same reason.

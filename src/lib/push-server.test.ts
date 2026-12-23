@@ -155,3 +155,15 @@ test('settings saved at the same moment both stay, in one node, and null is a va
   assert.equal(s.profile.name, "O'Neil \"é\"")
   assert.equal(s.remindSummaryAt, '08:00')
 })
+
+test('a device told to the server twice at once is one device, and one sent twice before is rung once', async () => {
+  // Two tabs opened after "Start over", each on its first load.
+  await Promise.all([device('phone'), device('phone'), device('phone')])
+  assert.equal((await devices()).length, 1)
+  await q.createNode(userId, push.PUSH_TYPE, sub('phone'))
+  await reminderAt('10:00')
+  const s = service()
+  await push.dispatchFor(userId, utc(10, 0), s.send)
+  await push.dispatchFor(userId, utc(10, 1), s.send)
+  assert.deepEqual(s.got, ['phone'])
+})
