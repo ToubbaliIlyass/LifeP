@@ -954,7 +954,13 @@ export function TodoView({
       const d = parseDay(today)
       const todayEvents = events.filter((e) => e.date === today && !e.status)
       const settled = events.filter((e) => e.date === today && !!e.status)
-      const canPlan = all.some((t) => !t.done && !t.prayerKey && !t.time)
+      // Asked at the click, so a page left open knows a slot has since passed.
+      const plan = () => {
+        const n = wallNow()
+        const hhmm = `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`
+        if (all.some((t) => !t.done && !t.prayerKey && (!t.time || (t.timePlanned && !!t.timeEnd && t.timeEnd <= hhmm)))) planDay()
+        else toastNote('Everything left already has a time.')
+      }
       return (
         <>
           {standardHead(
@@ -976,7 +982,7 @@ export function TodoView({
                 ))}
               </div>
               {/* Always there, so it can be found: with nothing left without a time it says so rather than vanishing. */}
-              <button onClick={canPlan ? planDay : () => toastNote('Everything left already has a time.')} disabled={planning} title="Plan my day: give everything left a time" aria-label="Plan my day" className="inline-flex h-9 max-md:h-11 shrink-0 items-center gap-1.5 rounded-md px-2 max-md:px-3 text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-50">
+              <button onClick={plan} disabled={planning} title="Plan my day: give everything left a time" aria-label="Plan my day" className="inline-flex h-9 max-md:h-11 shrink-0 items-center gap-1.5 rounded-md px-2 max-md:px-3 text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-50">
                 {planning ? <Loader2 className="w-[17px] h-[17px] animate-spin" /> : <Sparkles className="w-[17px] h-[17px]" />}Plan
               </button>
               {addButton()}

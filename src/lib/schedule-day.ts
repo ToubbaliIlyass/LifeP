@@ -362,6 +362,8 @@ export async function replanDay(
 
   const startedFloor = date === clock.date ? clock.minutes : -1
   const replaced = new Set<number>()
+  // Over without being done: free to plan again, but kept unless its to-do does get a new time.
+  const missed = new Set<number>()
   for (const [blockId, targets] of contents) {
     const p = blockById.get(blockId)!.properties as Record<string, unknown>
     if (p.date !== date) continue
@@ -369,17 +371,22 @@ export async function replanDay(
     // A routine reaches far beyond this one day; clearing it here would wipe
     // every other occurrence with it.
     if (typeof p.frequency === 'string' && p.frequency !== 'once') continue
-    if (typeof p.startTime === 'string' && toMinutes(p.startTime) < startedFloor) continue
+    const started = typeof p.startTime === 'string' && toMinutes(p.startTime) <= startedFloor
+    // In progress: left where it is.
+    if (started && !(typeof p.endTime === 'string' && toMinutes(p.endTime) <= startedFloor)) continue
     // Something already ticked off is a record of the day, not a plan for it.
     const done = targets.every((id) => {
       const node = byId.get(id)
       return node ? isDone(node, date) : false
     })
     if (targets.length > 0 && done) continue
-    replaced.add(blockId)
+    if (started) missed.add(blockId)
+    else replaced.add(blockId)
   }
 
-  const { placements, unplaced } = await planDay(userId, date, hours, { clock, ignoreBlockIds: replaced, notBefore })
+  const { placements, unplaced } = await planDay(userId, date, hours, { clock, ignoreBlockIds: new Set([...replaced, ...missed]), notBefore })
+  const placed = new Set(placements.map((p) => p.taskId))
+  for (const id of missed) if (contents.get(id)!.some((t) => placed.has(t))) replaced.add(id)
 
   const removed: Slot[] = [...replaced].map((id) => {
     const p = blockById.get(id)!.properties as Record<string, unknown>
