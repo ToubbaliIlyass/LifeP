@@ -29,6 +29,7 @@ import { AutoTextarea, TodoEditor, reminderLabel, type PopKind } from './TodoEdi
 import { askForNotifications } from '@/lib/notify'
 import { endOf, lead as leadTime } from '@/lib/reminders'
 import { wallNow } from '@/lib/wallclock'
+import { quickTimes } from '@/lib/quick-times'
 import { EventEditor } from './EventEditor'
 import { DayTimetable } from './DayTimetable'
 import { safeGet, safeSet } from '@/lib/storage'
@@ -163,6 +164,7 @@ export function TodoView({
   const [pop, setPop] = useState<PopState | null>(null)
   const [hint, setHint] = useState<{ id: number; before: boolean } | null>(null)
   const [planning, setPlanning] = useState(false)
+  const exactTime = useRef<HTMLInputElement>(null)
   const { record } = useUndo()
   /** The heading a dragged to-do is over. */
   const [dropHeading, setDropHeading] = useState<string | null>(null)
@@ -958,7 +960,7 @@ export function TodoView({
       const plan = () => {
         const n = wallNow()
         const hhmm = `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`
-        if (all.some((t) => !t.done && !t.prayerKey && (!t.time || (t.timePlanned && !!t.timeEnd && t.timeEnd <= hhmm)))) planDay()
+        if (all.some((t) => !t.done && !t.prayerKey && (!t.time || (!!timeDay(t) && timeDay(t)! < today) || (t.timePlanned && !!t.timeEnd && t.timeEnd <= hhmm)))) planDay()
         else toastNote('Everything left already has a time.')
       }
       return (
@@ -1530,23 +1532,41 @@ export function TodoView({
         askForNotifications()
         patch(t.id, { time, reminder: t.time && !remind ? t.reminder : time })
       }
+      // A time from a day gone by: what is picked here is for today, as the server has it.
+      const on = timeDay(t)
+      const past = !!on && on < today
+      const now = wallNow()
+      const quick = quickTimes(!on || on <= today ? now.getHours() * 60 + now.getMinutes() : null)
       return (
         <Pop rect={pop.rect} onClose={close}>
-          <PopHead>Time{timeDay(t) ? ` · ${relDate(timeDay(t)!, today)}` : ' · Today'}</PopHead>
+          <PopHead>Time · {on && !past ? relDate(on, today) : 'Today'}</PopHead>
+          {past && t.time && <p className="px-2.5 pb-2 text-[length:calc(12.5px*var(--ts))] text-muted-foreground">It was {relDate(on, today)} at {t.time}. Pick a new time for today.</p>}
           {/* Said in words: a phone has no hover to explain the faint chip. */}
           {t.time && t.timePlanned && <p className="px-2.5 pb-2 text-[length:calc(12.5px*var(--ts))] text-muted-foreground">Plan chose {t.time}. Pick a time to keep it.</p>}
-          <div className="grid grid-cols-4 gap-1 px-1.5 pb-1.5">
-            {[['Morning', '09:00'], ['Noon', '12:00'], ['Afternoon', '15:00'], ['Evening', '19:00']].map(([label, time]) => (
-              <button key={time} onClick={() => at(time)} className={`${chip(t.time === time)} flex flex-col items-center leading-tight py-1.5`}>
-                <span>{time}</span>
-                <span className={`text-[length:calc(10.5px*var(--ts))] font-normal ${t.time === time ? '' : 'text-muted-foreground'}`}>{label}</span>
-              </button>
-            ))}
-          </div>
+          {quick.length > 0 && (
+            <div className="grid grid-cols-4 gap-1 px-1.5 pb-1.5">
+              {quick.map(({ label, time }) => {
+                const chosen = !past && t.time === time
+                return (
+                  <button
+                    key={time}
+                    aria-pressed={chosen}
+                    // The field below keeps what is typed in it, so it is told.
+                    onClick={() => { at(time); if (exactTime.current) exactTime.current.value = time }}
+                    className={`${chip(chosen)} flex flex-col items-center leading-tight py-1.5 max-md:min-h-11`}
+                  >
+                    <span>{time}</span>
+                    <span className={`whitespace-nowrap text-[length:calc(10.5px*var(--ts))] font-normal ${chosen ? '' : 'text-muted-foreground'}`}>{label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
           <label className={`${MENU} cursor-pointer`}>
             <Clock className="w-[18px] h-[18px]" />
             <span className="flex-1">Exactly</span>
             <input
+              ref={exactTime}
               type="time"
               autoFocus
               defaultValue={t.time ?? ''}
@@ -1563,10 +1583,12 @@ export function TodoView({
           </div>
           {t.time && (
             <>
-              <label className={`${MENU} cursor-pointer`}>
-                <input type="checkbox" checked={remind} onChange={(e) => patch(t.id, { reminder: e.target.checked ? t.time : null })} className="accent-[var(--primary)]" />
-                <span className="flex-1">Remind me at {t.time}</span>
-              </label>
+              {!past && (
+                <label className={`${MENU} cursor-pointer`}>
+                  <input type="checkbox" checked={remind} onChange={(e) => patch(t.id, { reminder: e.target.checked ? t.time : null })} className="accent-[var(--primary)]" />
+                  <span className="flex-1">Remind me at {t.time}</span>
+                </label>
+              )}
               <hr className="my-1.5 mx-1 border-border/70" />
               <button className={MENU} onClick={() => set({ time: null, ...(remind ? { reminder: null } : {}) })}><X className="w-[18px] h-[18px]" />No time</button>
             </>

@@ -189,11 +189,15 @@ test('an event is the same one only at the same day and time', async () => {
   assert.ok(sameThing('Task', { name: 'Milk' }, { name: 'Milk', dueDate: day(7) }))
 })
 
-test('an overdue to-do still showing a time the user set keeps it', async () => {
+test('a time the user set on a day gone by does not keep Plan away; Undo shows it again', async () => {
   const id = await task('Mine', { dueDate: day(-3) })
   await time.setTaskTime(userId, id, day(-3), { time: '18:00' })
-  assert.equal((await plan.replanDay(userId, TODAY, at('08:00'))).scheduled, 0)
-  assert.equal((await screen()).of(id).time, '18:00')
+  const run = await plan.replanDay(userId, TODAY, at('08:00'))
+  assert.equal(run.scheduled, 1)
+  const t = (await screen()).of(id)
+  assert.deepEqual([t.when, t.timeOn, t.timePlanned], [day(-3), TODAY, true], 'planned for today, still for its own day')
+  await plan.undoPlan(userId, TODAY, run)
+  assert.deepEqual([(await screen()).of(id).time, (await screen()).of(id).timeOn], ['18:00', undefined])
 })
 
 test('undoing an approved move brings a set time back with the day', async () => {
