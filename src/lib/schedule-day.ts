@@ -65,6 +65,9 @@ export async function planDay(
   // Only what the screen would show on Today: a slot for something in a finished or hidden list is one nobody sees.
   const screen = buildTodos({ date, nodes: everything, edges: await getEdges(userId) })
   const unseen = new Set(screen.todos.filter((t) => inDoneList(t, screen.lists) || hiddenFromToday(t, screen.lists)).map((t) => t.id))
+  // An overdue one still showing a time the user set keeps it: a slot of the planner's would take its place on screen.
+  const theirs = screen.todos.filter((t) => !t.prayerKey && t.time && !t.timePlanned && !t.timeOn && t.when && t.when < date)
+  for (const t of theirs) unseen.add(t.id)
   const tasks = everything.filter((n) => n.type === 'Task' && !prayerKeyOf(n.properties as Record<string, unknown>) && !unseen.has(n.id))
   const settings = await readSettings(userId)
   const dow = new Date(date + 'T00:00:00').getDay()
@@ -248,6 +251,7 @@ export async function planDay(
   // Time the user said they are not available (work, class, commute) is as
   // off-limits as an appointment.
   busy.push(...availability.unavailable(date))
+  busy.push(...theirs.map((t) => ({ start: toMinutes(t.time!), end: toMinutes(t.time!) + (t.minutes ?? DEFAULT_TASK_MINUTES) })))
   // And anything from a module that happens at a fixed time today.
   busy.push(...fixedModuleTimes)
   // And prayer, when it is on: the Now queue lists the five as things to do,

@@ -188,3 +188,10 @@ test('an event is the same one only at the same day and time', async () => {
   assert.ok(!sameThing('Event', a, { ...a, date: day(7) }))
   assert.ok(sameThing('Task', { name: 'Milk' }, { name: 'Milk', dueDate: day(7) }))
 })
+
+test('an overdue to-do still showing a time the user set keeps it', async () => {
+  const id = await task('Mine', { dueDate: day(-3) })
+  await time.setTaskTime(userId, id, day(-3), { time: '18:00' })
+  assert.equal((await plan.replanDay(userId, TODAY, at('08:00'))).scheduled, 0)
+  assert.equal((await screen()).of(id).time, '18:00')
+})
