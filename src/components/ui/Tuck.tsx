@@ -74,7 +74,8 @@ export function Tuck({ state, size = 96, alt, decorative = false, animate = true
   const useDark = tone === 'dark' || (tone === 'auto' && dark)
   const wantsInline = animate && !looping && size >= INLINE_FROM
 
-  const art = wantsInline ? peekArt(state, useDark, level) : null
+  // Fetched already: used even where it holds still, as the file itself cannot be had offline.
+  const art = !looping && size >= INLINE_FROM ? peekArt(state, useDark, level) : null
   useEffect(() => {
     if (!wantsInline || art) return
     let live = true

@@ -51,8 +51,15 @@ export function getDb(): typeof db {
   return (scope.getStore() ?? db) as unknown as typeof db
 }
 
+let turn: Promise<unknown> = Promise.resolve()
+
 /** Runs `fn` as one all-or-nothing unit. If it throws, every write inside is undone by the database. Nests: an inner call joins the outer one. */
 export async function inTransaction<T>(fn: () => Promise<T>): Promise<T> {
   if (scope.getStore()) return fn()
-  return db.transaction((tx) => scope.run(tx, fn))
+  const run = () => db.transaction((tx) => scope.run(tx, fn))
+  if (!url.startsWith('file:')) return run()
+  // A local file refuses a second writer outright, where Turso has it wait: here they take turns.
+  const mine = turn.then(run, run)
+  turn = mine.catch(() => {})
+  return mine
 }

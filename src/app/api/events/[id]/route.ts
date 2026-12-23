@@ -1,7 +1,7 @@
 import { applyReminderChanges } from '@/lib/reminders'
 import { nowFor } from '@/lib/reminders-server'
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
-import { deleteNode, getNodeById, updateNode } from '@/lib/graph/queries'
+import { deleteNode, getNodeById, patchNode } from '@/lib/graph/queries'
 import { relink } from '@/lib/graph/relink'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -58,7 +58,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   // When it reminds you: at a time on each day it is on, or before it starts.
   applyReminderChanges(p, body, await nowFor(user.id, body))
 
-  await updateNode(user.id, node.id, p)
+  await patchNode(user.id, node, p)
   // The project or area it belongs to, as a to-do does: an edge (src/lib/graph/relink.ts).
   if ('listId' in body) {
     const ok = await relink(user.id, node.id, typeof body.listId === 'number' ? body.listId : null, ['Project', 'Goal'])

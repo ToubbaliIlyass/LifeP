@@ -9,7 +9,7 @@ import { ContextMenu, MENU_ITEM as CONTEXT_ITEM } from '@/components/todos/Sideb
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArrowDown, ArrowUp, Archive, Bell, History, CalendarClock, CalendarDays, CalendarPlus, Check, ChevronDown, Circle, Clock, List, Ellipsis, ChevronLeft, FileText, GripVertical, Eye, EyeOff, Flag, Heading, Inbox, Layers, ListChecks, Loader2, Moon, Plus,
-  Folder, Repeat, SkipForward, Sparkles, Star, Tag, Trash2, X,
+  CloudOff, Folder, Repeat, SkipForward, Sparkles, Star, Tag, Trash2, X,
 } from 'lucide-react'
 import type { EventStatus } from '@/lib/event-status'
 import { parseWhen } from '@/lib/jump-start'
@@ -25,6 +25,7 @@ import { notifyDataChanged } from '@/lib/dataSignal'
 import { Tuck } from '@/components/ui/Tuck'
 import type { TuckState } from '@/lib/tuck/states'
 import { DRAFT_ID, useTodos } from './TodosProvider'
+import { outbox } from '@/lib/outbox-client'
 import { AutoTextarea, TodoEditor, reminderLabel, type PopKind } from './TodoEditor'
 import { askForNotifications } from '@/lib/notify'
 import { endOf, lead as leadTime } from '@/lib/reminders'
@@ -148,15 +149,18 @@ export function TodoView({
 }) {
   const {
     ready, down, todos, lists, events, date: today, patch, toggle, skip, resolveEvent, remove, startDraft, endDraft,
-    patchList, removeList, convertList, dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, takeOpenRequest, reload, archived,
+    patchList, removeList, completeList, convertList, move, unsent, dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, takeOpenRequest, reload, archived,
   } = useTodos()
 
   // A draft started from a list that cannot hold one (the Logbook, a search)
   // arrives here already begun: open it, as it was about to be.
   // Quick Find may have sent us here to open one particular to-do.
-  const [openId, setOpenId] = useState<number | null>(() => (todos.some((t) => t.id === DRAFT_ID) ? DRAFT_ID : takeOpenRequest()))
+  // Kept by the id it had when opened; something just made gets its real one a moment later.
+  const [opened, setOpenId] = useState<number | null>(() => (todos.some((t) => t.id === DRAFT_ID) ? DRAFT_ID : takeOpenRequest()))
+  const openId = opened === null ? null : outbox.idOf(opened)
   const [focusTitle, setFocusTitle] = useState(openId !== null)
-  const [sel, setSel] = useState<number | null>(openId)
+  const [selected, setSel] = useState<number | null>(openId)
+  const sel = selected === null ? null : outbox.idOf(selected)
   const [tag, setTag] = useState<string | null>(null)
   /** The Logbook's older days, put away until asked for. */
   const [archiveOpen, setArchiveOpen] = useState(false)
@@ -179,17 +183,17 @@ export function TodoView({
   const [jump, setJump] = useState('')
   const scroller = useRef<HTMLDivElement>(null)
 
-  const listId = view.startsWith('project:') || view.startsWith('area:') ? Number(view.split(':')[1]) : null
+  const listId = view.startsWith('project:') || view.startsWith('area:') ? outbox.idOf(Number(view.split(':')[1])) : null
   /** Every list, filtered by one tag: where Quick Find takes a #tag. */
   const tagView = view.startsWith('tag:') ? view.slice(4) : null
   const list = listId !== null ? lists.find((l) => l.id === listId) ?? null : null
   const byId = (id: number | null | undefined) => todos.find((t) => t.id === id)
-  // A list turned from a project into an area (or back, by Undo) keeps its id: the address follows its kind, so the sidebar still marks it.
+  // The address follows the list: turned into an area or back, or given its real id after being made offline.
   useEffect(() => {
-    if (list && !view.startsWith(`${list.kind}:`)) onNavigate(`${list.kind}:${list.id}`)
+    if (list && view !== `${list.kind}:${list.id}`) onNavigate(`${list.kind}:${list.id}`)
   }, [list, view, onNavigate])
 
-  const shown = (t: Todo) => !t.done || justDone.has(t.id)
+  const shown = (t: Todo) => !t.done || justDone.has(outbox.keyOf(t.id))
   const live = (t: Todo) => shown(t) && !inDoneList(t, lists)
   const tagged = (t: Todo) => !tag || effectiveTags(t, lists).includes(tag)
 
@@ -225,17 +229,17 @@ export function TodoView({
   function complete(t: Todo) {
     setJustDone((s) => {
       const next = new Set(s)
-      if (t.done) next.delete(t.id)
-      else next.add(t.id)
+      if (t.done) next.delete(outbox.keyOf(t.id))
+      else next.add(outbox.keyOf(t.id))
       return next
     })
     toggle(t)
   }
 
-  function destroy(t: Todo) {
-    if (openId === t.id) setOpenId(null)
-    if (sel === t.id) setSel(null)
-    remove(t)
+  function destroy(...going: Todo[]) {
+    if (going.some((t) => t.id === openId)) setOpenId(null)
+    if (going.some((t) => t.id === sel)) setSel(null)
+    remove(going)
   }
 
   function newTodo(headingId: string | null = null) {
@@ -386,7 +390,7 @@ export function TodoView({
         case 'ArrowUp': e.preventDefault(); move(-1); break
         case 'Enter': if (current && !current.prayerKey) { e.preventDefault(); open(current.id, true) } break
         case ' ': if (current) { e.preventDefault(); for (const t of targets(current)) complete(t) } break
-        case 'Backspace': case 'Delete': if (current && !current.prayerKey) { e.preventDefault(); for (const t of targets(current)) destroy(t); setPicked(new Set()) } break
+        case 'Backspace': case 'Delete': if (current && !current.prayerKey) { e.preventDefault(); destroy(...targets(current)); setPicked(new Set()) } break
         case 't': if (current?.type === 'Task') { for (const t of targets(current)) patch(t.id, { when: today, evening: false }); break }
         // falls through: with nothing selected, t is the start of a word
         case 'e': if (e.key === 'e' && current?.type === 'Task') { for (const t of targets(current)) patch(t.id, { when: today, evening: true }); break }
@@ -439,10 +443,18 @@ export function TodoView({
     return m
   }
 
+  /** Only this device has it: waiting to be sent, or refused and waiting for the user. */
+  function unsentMark(id: number) {
+    const refused = unsent.get(id) === 'refused'
+    const label = refused ? 'Not saved' : 'Not sent yet'
+    return <span key="unsent" title={label} className={`inline-flex shrink-0 items-center gap-0.5 text-[length:calc(11.5px*var(--ts))] max-md:text-[length:calc(13px*var(--ts))] ${refused ? 'font-medium text-red-600 dark:text-red-400' : 'text-muted-foreground'}`}><CloudOff aria-hidden className="w-[13px] h-[13px]" />{refused ? label : <span className="sr-only">{label}</span>}</span>
+  }
+
   /** What follows a title on the same line: small marks, then tags. */
   function trail(t: Todo) {
     const m: React.ReactNode[] = []
     const mark = 'w-[13px] h-[13px] shrink-0 text-muted-foreground/70'
+    if (unsent.has(t.id)) m.push(unsentMark(t.id))
     if (t.repeats && !t.prayerKey) m.push(<span key="rep" title={repeatLabel(t.repeats)}><Repeat className={mark} /></span>)
     if (t.notes.trim()) m.push(<span key="notes" title="Has notes"><FileText className={mark} /></span>)
     if (t.checklist.length) {
@@ -549,7 +561,7 @@ export function TodoView({
       return (
         <TodoEditor
           keep={openH}
-          key={t.id}
+          key={outbox.keyOf(t.id)}
           todo={t}
           lists={lists}
           today={today}
@@ -573,7 +585,7 @@ export function TodoView({
     const canLater = !fixed && !t.done && t.type === 'Task'
     return (
       <li
-        key={t.id}
+        key={outbox.keyOf(t.id)}
         data-todo-id={t.id}
         draggable={!fixed}
         onContextMenu={movable && pool.length > 1 ? (e) => { e.preventDefault(); setRowMenu({ todo: t, pool, x: e.clientX, y: e.clientY }) } : undefined}
@@ -603,7 +615,10 @@ export function TodoView({
           // Later: a repeating one skips this time; anything else goes a day past where it is, never sooner.
           else if (dx < -SWIPE && canLater) {
             if (t.repeats && canSkip(t)) skip(t)
-            else patch(t.id, { when: addDays(t.when && t.when > today ? t.when : today, 1), evening: false })
+            else {
+              const day = addDays(t.when && t.when > today ? t.when : today, 1)
+              move([{ todo: t, set: { when: day, evening: false } }], `Moved to ${relDate(day, today)}`, `“${t.title.trim() || 'New to-do'}”`)
+            }
           }
         }}
         onDragStart={(e) => {
@@ -748,6 +763,7 @@ export function TodoView({
             {e.time && <span className="shrink-0 tabular-nums font-medium text-sky-700 dark:text-sky-400">{e.time}</span>}
             <span className="min-w-0 [overflow-wrap:anywhere]">{e.title}</span>
             {e.location && <span className="min-w-0 [overflow-wrap:anywhere] text-muted-foreground">· {e.location}</span>}
+            {unsent.has(e.id) && unsentMark(e.id)}
             {settle && (
               <span
                 onClick={(ev) => ev.stopPropagation()}
@@ -1219,7 +1235,7 @@ export function TodoView({
       const openOnes = all.filter((t) => shown(t) && tagged(t)).sort(byOrder)
       const headingIds = new Set(list.headings.map((h) => h.id))
       const setHeadings = (headings: TodoList['headings']) => patchList(list.id, { headings })
-      const logged = all.filter((t) => t.done && !justDone.has(t.id)).sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? ''))
+      const logged = all.filter((t) => t.done && !justDone.has(outbox.keyOf(t.id))).sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? ''))
       return (
         <>
           <div className="sticky top-0 z-20 -mx-12 max-md:-mx-[18px] bg-background px-12 pt-2 pb-1 max-md:px-[18px]"><header className="flex items-center gap-2 mb-2">
@@ -1361,7 +1377,7 @@ export function TodoView({
     if (pop.kind === 'event' && pop.event) {
       return (
         <Pop rect={pop.rect} onClose={close} wide>
-          <EventEditor event={pop.event} onDone={(changed) => { close(); if (changed) { notifyDataChanged(); reload() } }} />
+          <EventEditor event={pop.event} onDone={close} />
         </Pop>
       )
     }
@@ -1469,7 +1485,7 @@ export function TodoView({
               {list.kind === 'area' ? 'Turn into a project' : 'Turn into an area'}
             </button>
           )}
-          <button className={MENU} onClick={() => set({ done: !list.done })}>
+          <button className={MENU} onClick={() => { if (list.done) set({ done: false }); else { close(); completeList(list) } }}>
             <Check className="w-[18px] h-[18px]" />{list.done ? 'Reopen' : list.kind === 'project' ? 'Complete project' : 'Complete area'}
           </button>
           <button className={`${MENU} text-red-500`} onClick={() => { close(); removeList(list); onNavigate('anytime') }}>
@@ -1817,7 +1833,7 @@ export function TodoView({
                 <button className={btn} onClick={(e) => setPop({ kind: 'when', rect: e.currentTarget.getBoundingClientRect(), todoId: first.id, batch: true })}><CalendarDays className="w-4 h-4" />When</button>
                 <button className={btn} onClick={(e) => setPop({ kind: 'move', rect: e.currentTarget.getBoundingClientRect(), todoId: first.id, batch: true })}><Inbox className="w-4 h-4" />Move</button>
                 <button className={btn} onClick={() => { for (const t of targets(first)) complete(t); setPicked(new Set()) }}><Check className="w-4 h-4" />Complete</button>
-                <button className={`${btn} text-red-500`} onClick={() => { for (const t of targets(first)) destroy(t); setPicked(new Set()) }}><Trash2 className="w-4 h-4" />Delete</button>
+                <button className={`${btn} text-red-500`} onClick={() => { destroy(...targets(first)); setPicked(new Set()) }}><Trash2 className="w-4 h-4" />Delete</button>
                 <button className={btn} aria-label="Clear selection" onClick={() => setPicked(new Set())}><X className="w-4 h-4" /></button>
               </>
             )

@@ -11,6 +11,8 @@ import { DEFAULT_TASK_MINUTES } from '@/lib/schedule'
 import { buildTodos, recurrenceFor, TODO_TYPES } from '@/lib/todos'
 import { clockFor } from '@/lib/clock-server'
 import { setTaskTime } from '@/lib/task-time'
+import { landedOps } from '@/lib/sync-ops'
+import { versionOf } from '@/lib/sync-version'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const day = (v: unknown) => (typeof v === 'string' && DATE.test(v) ? v : null)
@@ -24,14 +26,19 @@ const day = (v: unknown) => (typeof v === 'string' && DATE.test(v) ? v : null)
  * the sidebar's counts cannot disagree with the list beside them.
  *
  * `tz` is the browser's zone — "today" is the user's, not the server's, and
- * prayer times are local solar times (see src/lib/clock.ts).
+ * prayer times are local solar times (see src/lib/clock.ts). `ask` names changes
+ * the device sent without hearing back; those that landed come back in `landed`.
  */
 export async function GET(request: Request) {
   const user = await getCurrentUser()
   if (!user) return unauthorized()
 
+  // Before anything is read: see versionOf.
+  const v = await versionOf(user.id)
+  const query = new URL(request.url).searchParams
+  const landed = await landedOps(user.id, query.get('ask')?.split(',').filter(Boolean).slice(0, 50) ?? [])
   const settings = await readSettings(user.id)
-  const zone = zoneFor(new URL(request.url).searchParams.get('tz'), settings.timeZone, settings.timeZoneOverride)
+  const zone = zoneFor(query.get('tz'), settings.timeZone, settings.timeZoneOverride)
   const date = clockIn(zone).date
 
   const read = await Promise.all([getNodes(user.id, { types: TODO_TYPES }), getEdges(user.id)])
@@ -44,7 +51,8 @@ export async function GET(request: Request) {
 
   // Once a day, what was finished over a month ago goes to the Archive (src/lib/archive.ts).
   // A failed sweep must never cost anyone their lists, so it is only logged.
-  if (settings.archiveSweepDay !== date) {
+  // Only forward: two devices a day apart would otherwise write it in turn, each making the other load again.
+  if (!settings.archiveSweepDay || settings.archiveSweepDay < date) {
     try {
       const ids = planArchive({ nodes, edges, today: date, zone })
       if (ids.length) {
@@ -61,7 +69,7 @@ export async function GET(request: Request) {
 
   // The archive is left out of the lists and only counted: it is loaded when it is opened.
   const live = nodes.filter((n) => !isArchived(n))
-  return Response.json({ ...buildTodos({ date, nodes: live, edges, prayers }), archived: archivedOf(nodes).length, reminderPrefs: reminderPrefs(settings as unknown as Record<string, unknown>) })
+  return Response.json({ v, user: user.id, landed, ...buildTodos({ date, nodes: live, edges, prayers }), archived: archivedOf(nodes).length, reminderPrefs: reminderPrefs(settings as unknown as Record<string, unknown>) })
 }
 
 /**

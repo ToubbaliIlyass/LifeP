@@ -1,5 +1,5 @@
 import { eventOccursOn } from '@/lib/date'
-import { getNodeById, updateNode } from '@/lib/graph/queries'
+import { getNodeById, patchNode } from '@/lib/graph/queries'
 import { resolveOccurrence, statusOn, type EventStatus } from '@/lib/event-status'
 
 export type ResolveOutcome =
@@ -22,6 +22,6 @@ export async function resolveEvent(userId: number, eventId: number, date: string
     until: typeof p.until === 'string' ? p.until : null,
   }, date)
   if (!occurs) return { ok: false, reason: 'not-on-that-day' }
-  await updateNode(userId, eventId, resolveOccurrence(p, date, status))
+  await patchNode(userId, node, resolveOccurrence(p, date, status))
   return { ok: true, date, status, was: statusOn(p, date) }
 }

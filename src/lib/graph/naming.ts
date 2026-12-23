@@ -18,7 +18,7 @@
  */
 const NAMELESS_TYPES = new Set([
   'TimeBlock', 'SavedView', 'Settings',
-  'Memory', 'AvailabilityRule', 'ActivitySignal', 'ApiToken', 'AiUsage',
+  'Memory', 'AvailabilityRule', 'ActivitySignal', 'ApiToken', 'AiUsage', 'SyncOp',
   'JournalEntry',
 ])
 
