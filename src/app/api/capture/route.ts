@@ -1,6 +1,7 @@
 import { generateText, Output } from 'ai'
+import { writeNode } from '@/lib/tasks'
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
-import { createNode, getNodes, getNodeById, updateNode } from '@/lib/graph/queries'
+import { createNode, getNodes, getNodeById } from '@/lib/graph/queries'
 import { aiConfigured, structuredModel, isFreeModel } from '@/lib/ai/client'
 import { readSettings } from '@/lib/settings'
 import { clockIn, zoneFor } from '@/lib/clock'
@@ -78,11 +79,11 @@ export async function POST(request: Request) {
       // estimate and everything else about it.
       const existing = await getNodeById(user.id, node.existingId)
       if (existing) {
-        await updateNode(user.id, existing.id, {
+        await writeNode(user.id, existing, {
           ...(existing.properties as Record<string, unknown>),
           dueDate: p.dueDate,
           ...(p.priority ? { priority: p.priority } : {}),
-        })
+        }, clock.date)
         added.push({ id: existing.id, type: 'Task', name: String(p.name), date, moved: true })
         continue
       }

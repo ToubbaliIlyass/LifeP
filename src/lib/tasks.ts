@@ -2,7 +2,8 @@ import { inTransaction } from '@/lib/db'
 import { createEdge, createNode, getEdges, getNodeById, getNodes, updateNode } from '@/lib/graph/queries'
 import { firmnessOf } from '@/lib/sessions'
 import { nextRoundOn } from '@/lib/skip'
-import { deleteTask } from '@/lib/task-time'
+import { deleteTask, moveTaskTime } from '@/lib/task-time'
+import { prayerKeyOf, withPrayerDone } from '@/lib/prayers'
 import type { Node } from '@/lib/db/schema'
 
 interface Recurrence { frequency: 'daily' | 'weekly' | 'weekdays'; daysOfWeek?: number[] }
@@ -54,6 +55,34 @@ export async function setTaskStatus(userId: number, taskId: number, status: stri
 
     if (previous === 'done' && status !== 'done' && typeof madeOn === 'string') await takeBack(userId, task, madeOn)
     return { task: updated, previous, spawned: spawned && { id: spawned.id } }
+  })
+}
+
+/**
+ * A write of raw properties (the assistant, an approved proposal, a capture)
+ * that may tick or move a to-do. The fields are written as given, but a status
+ * goes through setTaskStatus, or a repeating to-do would quietly stop, and a
+ * new day takes the slot on the clock with it.
+ */
+export async function writeNode(userId: number, node: Node, next: Props, today: string): Promise<Node | undefined> {
+  if (node.type !== 'Task') return updateNode(userId, node.id, next)
+  const before = propsOf(node)
+  const props = { ...next }
+  const status = props.status === 'completed' ? 'done' : props.status
+  props.status = before.status
+  if (before.completedAt === undefined) delete props.completedAt
+  else props.completedAt = before.completedAt
+  const prayer = prayerKeyOf(before)
+  // A prayer never finishes: it is prayed on a day.
+  if (prayer && status !== before.status) props.doneDates = withPrayerDone(before, today, status === 'done')
+  return inTransaction(async () => {
+    let updated = await updateNode(userId, node.id, props)
+    const day = (p: Props) => (p.someday !== true && typeof p.dueDate === 'string' ? p.dueDate : null)
+    if (!prayer && day(before) !== day(props)) await moveTaskTime(userId, node.id, day(before), day(props), today)
+    if (!prayer && typeof status === 'string' && status !== (before.status ?? 'todo')) {
+      updated = (await setTaskStatus(userId, node.id, status, today))?.task ?? updated
+    }
+    return updated
   })
 }
 

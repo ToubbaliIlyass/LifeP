@@ -1,10 +1,12 @@
 import { tool } from 'ai'
+import { writeNode } from '@/lib/tasks'
+import { sameThing } from '@/lib/graph/naming'
 import { z } from 'zod'
 import type { CurrentUser } from '@/lib/auth/getCurrentUser'
 import { AreasInputSchema, compileAreas, compilePlan, critiquePlan, PlanInputSchema } from '@/lib/plan-compile'
 import { compileReorganise, ReorganiseInputSchema } from '@/lib/reorganise'
 import { organisationSnapshot } from '@/lib/reorganise-data'
-import { getNodes as getAllNodes, getEdges, createNode, createEdge, updateNode, findExistingEdge, deleteNode as removeNode, getNodeById } from '@/lib/graph/queries'
+import { getNodes as getAllNodes, getEdges, createNode, createEdge, findExistingEdge, deleteNode as removeNode, getNodeById } from '@/lib/graph/queries'
 import { createProposal, getPendingProposals, rejectProposal } from '@/lib/db/proposals'
 import { getSchemaVersion } from '@/lib/db/node-types'
 import { saveMemories, MEMORY_CATEGORIES } from '@/lib/memory'
@@ -252,7 +254,7 @@ export function buildTools(
           // is new work, not the old done row handed back.
           const existing = (await getNodes(user.id, { type })).find((n) => {
             const np = n.properties as Record<string, unknown>
-            return np.name === properties.name && !(type === 'Task' && np.status === 'done')
+            return sameThing(type, np, properties) && !(type === 'Task' && np.status === 'done')
           })
           if (existing) return { created: false, node: compactNode(existing), deduplicated: true }
         }
@@ -291,7 +293,7 @@ export function buildTools(
         const existing = (await getNodes(user.id)).find((n) => n.id === nodeId)
         if (!existing || DEDICATED_TOOL_TYPES.has(existing.type)) return { updated: false, error: 'Node not found' }
         const merged = { ...(existing.properties as Record<string, unknown>), ...properties }
-        const node = await updateNode(user.id, nodeId, merged)
+        const node = await writeNode(user.id, existing, merged, clockNow().date)
         return node
           ? { updated: true, node: compactNode(node), changed: Object.keys(properties) }
           : { updated: false, error: 'Node not found' }

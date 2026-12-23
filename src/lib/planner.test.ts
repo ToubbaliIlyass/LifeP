@@ -160,3 +160,31 @@ test('a missed slot stays when there is no room left to move it to', async () =>
   assert.equal(run.scheduled, 0)
   assert.equal((await screen()).of(id).time, '09:00')
 })
+
+test('a raw status write is a real tick: the next round is made, and undoing an approval takes it away', async () => {
+  const tasks = await import('@/lib/tasks')
+  const router = await import('@/lib/ai/router')
+  const open = async () => (await q.getNodes(userId, { type: 'Task' })).filter((n) => (n.properties as Record<string, unknown>).status !== 'done')
+
+  const a = await task('Stretch', { dueDate: TODAY, recurrence: { frequency: 'daily' } })
+  const node = (await q.getNodeById(userId, a))!
+  await tasks.writeNode(userId, node, { ...(node.properties as object), status: 'done' }, TODAY)
+  assert.equal((await open()).length, 1)
+  assert.notEqual((await open())[0].id, a)
+
+  const b = await task('Water', { dueDate: TODAY, recurrence: { frequency: 'daily' } })
+  const run = await router.executeBatch(userId, [{ kind: 'updateNode', nodeId: b, properties: { status: 'done' } }])
+  assert.equal((await open()).length, 2)
+  const back = await router.rollbackBatch(userId, run.result)
+  assert.deepEqual(back.kept, [])
+  assert.deepEqual((await open()).map((n) => n.id).sort((x, y) => x - y).includes(b), true)
+  assert.equal((await open()).length, 2, 'the round the tick made is gone')
+})
+
+test('an event is the same one only at the same day and time', async () => {
+  const { sameThing } = await import('@/lib/graph/naming')
+  const a = { name: 'Dentist', date: TODAY, time: '10:00' }
+  assert.ok(sameThing('Event', a, { ...a }))
+  assert.ok(!sameThing('Event', a, { ...a, date: day(7) }))
+  assert.ok(sameThing('Task', { name: 'Milk' }, { name: 'Milk', dueDate: day(7) }))
+})

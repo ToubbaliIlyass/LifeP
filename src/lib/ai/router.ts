@@ -1,4 +1,7 @@
 import { createNode, createEdge, restoreNode, updateNode, deleteNode, deleteEdge, getEdges, getNodeById, getNodes, findExistingEdge } from '@/lib/graph/queries'
+import { clockFor } from '@/lib/clock-server'
+import { setTaskStatus, writeNode } from '@/lib/tasks'
+import { sameThing } from '@/lib/graph/naming'
 import type { Node } from '@/lib/db/schema'
 import { createNodeType, deleteNodeType, getSchemaVersion, nodeTypeExists } from '@/lib/db/node-types'
 import { logger } from '@/lib/log'
@@ -170,7 +173,7 @@ export async function executeBatch(
           if (DEDUP_TYPES.has(op.type) && op.properties.name) {
             const existing = (await nodesOfType(op.type)).find((n) => {
               const p = n.properties as Record<string, unknown>
-              return p.name === op.properties.name && !FINISHED.has(String(p.status ?? ''))
+              return sameThing(op.type, p, op.properties) && !FINISHED.has(String(p.status ?? ''))
             })
             if (existing) {
               refIds.push(existing.id)
@@ -207,7 +210,7 @@ export async function executeBatch(
           const before = existing.properties as Record<string, unknown>
           result.updatedNodePreviousProps.push({ nodeId: op.nodeId, previousProps: before, appliedProps: op.properties })
           // Merged over what is there: the fields named change, every other one stays.
-          await updateNode(userId, op.nodeId, { ...before, ...op.properties })
+          await writeNode(userId, existing, { ...before, ...op.properties }, (await clockFor(userId, undefined)).date)
           summary.push(`Updated node #${op.nodeId}`)
           break
         }
@@ -299,12 +302,21 @@ export async function rollbackBatch(userId: number, result: ExecutionResult): Pr
   // Changed fields go back only if they are still what the batch wrote: a later edit by the user is kept.
   for (const u of [...result.updatedNodePreviousProps].reverse()) {
     await step(`restore ${u.nodeId}`, async () => {
-      const node = await getNodeById(userId, u.nodeId)
+      let node = await getNodeById(userId, u.nodeId)
       if (!node) return
+      // A tick is taken back the way it was made, so the next round it created goes too.
+      const applied = u.appliedProps?.status
+      const unticked = node.type === 'Task' && applied !== undefined
+        && (node.properties as Record<string, unknown>).status === (applied === 'completed' ? 'done' : applied)
+      if (unticked) {
+        const back = String(u.previousProps.status ?? 'todo')
+        node = (await setTaskStatus(userId, u.nodeId, back, (await clockFor(userId, undefined)).date))?.task ?? node
+      }
       const now = node.properties as Record<string, unknown>
       if (!u.appliedProps) { await updateNode(userId, u.nodeId, u.previousProps); restored++; return }
       const next = { ...now }
       for (const key of Object.keys(u.appliedProps)) {
+        if (unticked && (key === 'status' || key === 'completedAt')) continue
         if (JSON.stringify(now[key]) !== JSON.stringify(u.appliedProps[key])) { kept.push(`“${String(now.name ?? now.title ?? `#${u.nodeId}`)}” (${key})`); continue }
         if (key in u.previousProps) next[key] = u.previousProps[key]
         else delete next[key]
