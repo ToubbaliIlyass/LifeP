@@ -18,6 +18,8 @@ test('chips: a project tag shows only where it tells items apart', () => {
   assert.deepEqual(chipTags([todo(1), todo(null, ['home'])], lists), ['home', 'q4', 'work'], 'mixed page')
   assert.deepEqual(chipTags([todo(1, ['call']), todo(1)], lists), ['call'], 'the project’s own page')
   assert.deepEqual(chipTags([todo(1, ['work']), todo(1)], lists), [], 'even if one to-do repeats it')
+  assert.deepEqual(chipTags([todo(1, ['work'])], lists), [], 'the only to-do repeats it')
+  assert.deepEqual(chipTags([todo(1, ['work']), todo(1, ['work'])], lists), [], 'all of them do')
   assert.deepEqual(chipTags([todo(null, ['home']), todo(null, ['home'])], lists), ['home'], 'own tags, as before')
   assert.deepEqual(chipTags([], lists), [])
 })

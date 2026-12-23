@@ -17,9 +17,11 @@ export function effectiveTags(t: Pick<Todo, 'tags' | 'listId'>, lists: TodoList[
  * project's own page, its own tags). The one chosen always stays, to undo it.
  */
 export function chipTags(pool: Todo[], lists: TodoList[], chosen: string | null = null): string[] {
-  const rows = pool.map((t) => ({ own: t.tags, all: effectiveTags(t, lists) }))
-  const useful = [...new Set(rows.flatMap((r) => r.all))].filter(
-    (g) => g === chosen || !rows.every((r) => r.all.includes(g)) || rows.every((r) => r.own.includes(g)),
+  const rows = pool.map((t) => effectiveTags(t, lists))
+  // From a project, even where a to-do repeats the tag itself.
+  const inherited = new Set(pool.flatMap((t) => lists.find((l) => l.id === t.listId && l.kind === 'project')?.tags ?? []))
+  const useful = [...new Set(rows.flat())].filter(
+    (g) => g === chosen || !inherited.has(g) || !rows.every((r) => r.includes(g)),
   )
   if (chosen && !useful.includes(chosen)) useful.push(chosen)
   return useful.sort()
