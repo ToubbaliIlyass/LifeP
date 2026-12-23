@@ -78,10 +78,14 @@ export async function dataKey(userId: number, create: boolean): Promise<KeyObjec
   const hit = known.get(db)?.get(tag) ?? known.get(scope)?.get(tag)
   if (hit) return hit
   let row = await keyRow(userId)
+  if (!row && create && await hasSealed(userId)) {
+    // Read again: another request may have made the key and written with it since the read above.
+    // Still none, and it is lost: a second key must never take its place.
+    row = await keyRow(userId)
+    if (!row) throw new CryptError('the data key of a user with encrypted data is missing')
+  }
   if (!row) {
     if (!create) throw new CryptError('there is encrypted data and no data key for it')
-    // A second key must never replace a lost one: what the first encrypted would be unreadable.
-    if (await hasSealed(userId)) throw new CryptError('the data key of a user with encrypted data is missing')
     const wrapped = JSON.stringify({ wrapped: wrapKey(master, userId, randomBytes(32)) })
     // Decided by the database, so of two first requests one key is stored, and both read that one.
     await getDb().run(sql`insert into nodes (user_id, type, properties)
@@ -111,8 +115,20 @@ export async function hasSealed(userId: number): Promise<boolean> {
   return !!row.found
 }
 
-/** Users seen, with no key configured, to have nothing encrypted. */
-const plainUsers = new Set<number>()
+/** Users a plain write was found safe for, under the key configured at the time. */
+const plainSafe = new Set<string>()
+
+/**
+ * A plain write beside encrypted data is refused unless the key that opens that
+ * data is configured: with a missing or wrong one, the app must not carry on.
+ * Looked at once per user per process.
+ */
+async function checkPlainWrite(userId: number): Promise<void> {
+  const tag = `${masterKeys().current?.id ?? '-'}:${userId}`
+  if (plainSafe.has(tag)) return
+  if (await hasSealed(userId)) await dataKey(userId, false)
+  plainSafe.add(tag)
+}
 
 export const encryptValue = async (place: Place, value: unknown): Promise<string> =>
   seal(await dataKey(place.userId, true), masterKeys().current!.id, place, value)
@@ -120,11 +136,7 @@ export const encryptValue = async (place: Place, value: unknown): Promise<string
 /** A value as it is to be stored now. */
 export async function sealValue(place: Place, value: unknown): Promise<unknown> {
   if (writesEncrypted()) return encryptValue(place, value)
-  // No key: plain, as ever. But never beside encrypted data, which means the key has gone missing.
-  if (!masterKeys().current && !plainUsers.has(place.userId)) {
-    if (await hasSealed(place.userId)) throw new CryptError('there is encrypted data and ACTURE_MASTER_KEY is not set')
-    plainUsers.add(place.userId)
-  }
+  await checkPlainWrite(place.userId)
   return escapePlain(value)
 }
 

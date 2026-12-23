@@ -609,7 +609,7 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
           <div className="flex"><AiBalance /></div>
         </Section>
 
-        <Section title="Data" icon={Database} hint="One JSON file.">
+        <Section title="Data" icon={Database} hint="One JSON file. Anyone who has it can read it.">
           <div className="grid grid-cols-3 gap-2 max-sm:grid-cols-1">
             <button onClick={exportData} disabled={resetting} className={`${BUTTON} justify-center`}>
               <Download className="w-3.5 h-3.5" /> Export

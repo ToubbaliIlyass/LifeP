@@ -93,8 +93,8 @@ async function* pages(client: Client, table: Table, size: number): AsyncGenerato
   }
 }
 
-const rowById = async (client: Client, table: Table, id: unknown) =>
-  (await client.execute({ sql: `${select(table)}id = ?`, args: [id as number] })).rows[0]
+const rowsById = async (client: Client, table: Table, ids: number[]) =>
+  (await client.execute({ sql: `${select(table)}id in (${ids.map(() => '?').join(', ')})`, args: ids })).rows
 
 /**
  * Reads everything, opening every encrypted value (so a wrong key or a damaged
@@ -127,21 +127,22 @@ export async function convert(client: Client, mode: Mode, opts: { size?: number;
   for (const table of TABLES) {
     const count = (out[table.name] = { rows: 0, values: 0, retried: 0 })
     for await (const rows of pages(client, table, size)) {
-      const batch: { id: unknown; statement: InStatement; values: number }[] = []
+      const batch: { id: number; statement: InStatement; values: number }[] = []
       for (const row of rows) {
         const change = await convertRow(table, row, mode)
         await opts.between?.(table.name, Number(row.id))
-        if (change) batch.push({ id: row.id, ...change })
+        if (change) batch.push({ id: Number(row.id), ...change })
       }
       if (!batch.length) continue
       const results = await client.batch(batch.map((b) => b.statement), 'write')
+      const done: number[] = []
       for (const [i, b] of batch.entries()) {
         let written = results[i].rowsAffected
         let values = b.values
         // Edited or deleted since it was read: take it as it is now.
         for (let tries = 0; !written; tries++) {
-          if (tries === 20) throw new CryptError(`row ${Number(b.id)} of ${table.name} keeps changing; run this again`)
-          const row = await rowById(client, table, b.id)
+          if (tries === 20) throw new CryptError(`row ${b.id} of ${table.name} keeps changing; run this again`)
+          const [row] = await rowsById(client, table, [b.id])
           const change = row && (await convertRow(table, row, mode))
           if (!change) break
           count.retried++
@@ -151,10 +152,10 @@ export async function convert(client: Client, mode: Mode, opts: { size?: number;
         if (!written) continue
         count.rows++
         count.values += values
-        // Read back what the database has now, and open it.
-        const stored = await rowById(client, table, b.id)
-        if (stored) await openAll(table, stored)
+        done.push(b.id)
       }
+      // Read back what the database has now, and open it.
+      if (done.length) for (const stored of await rowsById(client, table, done)) await openAll(table, stored)
     }
   }
   return out

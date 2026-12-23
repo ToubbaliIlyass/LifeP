@@ -138,8 +138,11 @@ test('a wrong or missing key stops reads and writes', async () => {
   // With no key even something new is refused: it would sit in plain text beside what is encrypted.
   stage('none')
   await assert.rejects(q.createNode(u, 'Task', { name: 'new' }), /ACTURE_MASTER_KEY is not set/)
-  stage('write', KEY_B)
-  await assert.rejects(q.createNode(u, 'Task', { name: 'new' }), crypt.CryptError)
+  for (const s of ['write', 'read'] as const) {
+    stage(s, KEY_B)
+    await assert.rejects(q.createNode(u, 'Task', { name: 'new' }), crypt.CryptError, s)
+  }
+  assert.equal((await client.execute({ sql: "select count(*) as n from nodes where user_id = ? and type = 'Task'", args: [u] })).rows[0].n, 1)
   assert.equal(await raw('nodes', 'properties', n.id), before)
 })
 
@@ -158,6 +161,18 @@ test('two first writes at once end with one data key that opens both', async () 
   const made = await Promise.all(Array.from({ length: 8 }, (_, i) => q.createNode(u, 'Task', { name: `t${i}` })))
   assert.equal(await keyRows(u), 1)
   assert.equal((await q.getNodes(u)).length, made.length)
+})
+
+test('first writes that start at different moments never fail and end with one key each', async () => {
+  for (let person = 0; person < 12; person++) {
+    stage('none')
+    const u = await newUser()
+    stage('write')
+    const wait = (turns: number) => new Promise<void>((done) => { const tick = (n: number) => (n ? setImmediate(tick, n - 1) : done()); tick(turns) })
+    const made = await Promise.all(Array.from({ length: 6 }, (_, i) => wait(i * person).then(() => q.createNode(u, 'Task', { name: `t${i}` }))))
+    assert.equal(await keyRows(u), 1)
+    assert.equal((await q.getNodes(u)).length, made.length)
+  }
 })
 
 test('a data key from a transaction that was rolled back is never used again', async () => {
