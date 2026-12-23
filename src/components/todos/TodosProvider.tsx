@@ -486,7 +486,7 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
   }, [write])
 
   const createList = useCallback(async (kind: ListKind, areaId: number | null) => {
-    const order = Date.now()
+    const order = instantNow().getTime()
     const res = await run(() => fetch('/api/todos', json('POST', { kind, title: '', areaId, order })))
     const { id } = ((await res?.json().catch(() => ({}))) ?? {}) as { id?: number }
     if (!id) return null
