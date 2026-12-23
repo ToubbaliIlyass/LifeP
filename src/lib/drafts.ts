@@ -1,3 +1,4 @@
+import { uuid } from '@/lib/uuid'
 import { safeGet, safeRemove, safeSet } from '@/lib/storage'
 import type { Todo } from '@/lib/todos'
 
@@ -13,7 +14,7 @@ const lockOf = (tab: string) => `${TAB}:${tab}`
 
 function thisTab(): string {
   let tab = safeGet('session', TAB)
-  if (!tab) safeSet('session', TAB, (tab = crypto.randomUUID()))
+  if (!tab) safeSet('session', TAB, (tab = uuid()))
   return tab
 }
 

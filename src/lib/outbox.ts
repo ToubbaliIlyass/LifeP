@@ -1,3 +1,4 @@
+import { uuid } from '@/lib/uuid'
 import { addDays, eventOccursOn } from '@/lib/date'
 import { fromMinutes, toMinutes } from '@/lib/schedule'
 import { UPCOMING_DAYS, type DayEvent, type Todo, type TodoList, type TodosPayload } from '@/lib/todos'
@@ -231,14 +232,14 @@ export class Outbox {
       const [a, b] = [last.show[0], c.show[0]]
       const show = a.k === b.k && 'set' in a && 'set' in b ? [{ ...a, set: { ...a.set, ...b.set } } as Show] : [...last.show, ...c.show]
       // A new id: another tab may already have picked up the old one, as it was.
-      const joined: Op = { ...last, ...c, on: [...new Set([...last.on, ...waitsFor(c)])], id: crypto.randomUUID(), body: { ...last.body, ...c.body }, show, again: c.again ?? last.again, next: now + PAUSE_MS }
+      const joined: Op = { ...last, ...c, on: [...new Set([...last.on, ...waitsFor(c)])], id: uuid(), body: { ...last.body, ...c.body }, show, again: c.again ?? last.again, next: now + PAUSE_MS }
       this.forget(last)
       this.put(ops.map((o) => (o === last ? this.keep(joined) : o)))
       this.later()
       return joined
     }
     // Later than every one before it, whatever the clock says.
-    const op: Op = { ...c, on: waitsFor(c), id: crypto.randomUUID(), at: Math.max(now, (ops[ops.length - 1]?.at ?? 0) + 1), next: c.typed ? now + PAUSE_MS : 0, sent: 0, failed: 0 }
+    const op: Op = { ...c, on: waitsFor(c), id: uuid(), at: Math.max(now, (ops[ops.length - 1]?.at ?? 0) + 1), next: c.typed ? now + PAUSE_MS : 0, sent: 0, failed: 0 }
     if (answer) this.answers.set(op.id, answer)
     this.put([...ops, this.keep(op)])
     if (c.typed) this.later()
@@ -256,7 +257,7 @@ export class Outbox {
 
   /** Puts another change in the place of one the server has not taken. */
   replace(op: Op, c: Change) {
-    const next: Op = { ...op, ...c, on: waitsFor(c), id: crypto.randomUUID(), refused: undefined, next: Date.now() + PAUSE_MS, sent: 0, failed: 0 }
+    const next: Op = { ...op, ...c, on: waitsFor(c), id: uuid(), refused: undefined, next: Date.now() + PAUSE_MS, sent: 0, failed: 0 }
     this.forget(op)
     this.put(this.snap.ops.map((o) => (o === op ? this.keep(next) : o)))
     this.later()
@@ -371,7 +372,7 @@ export class Outbox {
   private refuse(op: Op, status: number, error?: string) {
     const again = status === 404 && op.again
     const kept: Op | null = op.local !== undefined ? { ...op, refused: true }
-      : again ? { ...op, ...again, again: undefined, id: crypto.randomUUID(), refused: true }
+      : again ? { ...op, ...again, again: undefined, id: uuid(), refused: true }
       : null
     this.forget(op)
     if (kept) this.keep(kept)
