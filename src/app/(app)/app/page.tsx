@@ -307,7 +307,7 @@ export default function Home() {
               onOpenMenu={() => setMobileNavOpen(true)}
               onQuickFind={(initial) => setFinding(initial)}
               dock={<TodayAssistant dock onNavigate={select} />}
-              banner={view === 'today' ? (timetable) => <TodayCards date={todayStr()} timetable={timetable} /> : undefined}
+              banner={view === 'today' ? (timetable, shows) => <TodayCards date={todayStr()} timetable={timetable} shows={shows} /> : undefined}
             />
           </>
         )}

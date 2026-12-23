@@ -83,8 +83,7 @@ export function counts(todos: Todo[], lists: TodoList[], today: string) {
   let day = 0
   let due = 0
   for (const t of todos) {
-    // A draft that is still being typed is not a thing yet; the daily prayers are not counted either, so the
-    // number here is the same "left" the Now card shows.
+    // A draft that is still being typed is not a thing yet; the daily prayers are not counted either.
     if (t.done || t.id < -900 || isPrayer(t) || inDoneList(t, lists)) continue
     if (inInbox(t)) inbox++
     if (isToday(t, today, lists)) {

@@ -74,7 +74,7 @@ export function dayFacts(i: MoodInput): DayFacts {
  * The one thing worth a card on Today besides the day's own: a to-do that has
  * sat for a week, offered help rather than blame. Everything else Tuck used
  * to say here (greetings, "all clear", a nudge for what is about to start)
- * repeated the Now card, the empty state or the week card, and is gone; see
+ * repeated the now line, the empty state or the week card, and is gone; see
  * src/lib/today-card.ts for what is shown and in what order.
  */
 export function pickMood(i: MoodInput): Mood | null {
