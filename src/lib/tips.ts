@@ -57,6 +57,7 @@ export const TIPS: Tip[] = [
   { id: 'say-forget', title: 'Tuck can forget, too', body: 'Say “Forget that I don’t work Fridays.” Tuck drops what’s no longer true.' },
   { id: 'attach', title: 'Show Tuck a screenshot', body: 'The paperclip next to Tell Tuck takes a photo, a screenshot or a PDF. Tuck reads it and adds what’s in it.' },
   { id: 'key-n', title: 'N starts a to-do', body: 'On a computer, press N for a new to-do and Shift+N for a new event. No mouse needed.', on: 'desktop' },
+  { id: 'type-when', title: 'Type the day and time', body: 'Write “Dentist on the 1st at 3” and it lands on that day at 15:00. For the early hours, type 3am or 03:00.' },
   { id: 'type-to-find', title: 'Just start typing', body: 'With nothing selected, typing searches everything. ⌘K or / does the same.', on: 'desktop' },
   { id: 'keys', title: 'Drive the list with keys', body: 'Arrows move, Space ticks, T sends it to today and E to this evening.', on: 'desktop' },
   { id: 'reorder-lists', title: 'Arrange your lists', body: 'Drag a project or area in the sidebar to reorder it, or drop a project on an area to move it in. Right-click (or long-press) for Move up and Move down.' },
