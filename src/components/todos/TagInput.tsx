@@ -46,7 +46,7 @@ export function TagInput({ tags, onChange, className = '' }: {
           }
         }}
         onBlur={(e) => take(e.currentTarget)}
-        className="flex-1 min-w-[90px] rounded bg-transparent outline-none focus-visible:bg-foreground/[0.05] text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(16px*var(--ts))] py-0.5 max-md:min-h-11 placeholder:text-muted-foreground/70"
+        className="flex-1 min-w-[90px] -ml-1.5 px-1.5 rounded-md bg-transparent outline-none focus-visible:bg-foreground/[0.05] text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(16px*var(--ts))] py-0.5 max-md:min-h-11 placeholder:text-muted-foreground/70"
       />
     </div>
   )
