@@ -203,3 +203,26 @@ test('the identities migration keeps who someone is becoming as a goal memory', 
   assert.deepEqual(goals, [{ text: 'Wants to become a runner', category: 'goal', source: 'chat' }])
   assert.equal((await q.getEdges(userId)).filter((e) => e.sourceId === runnerNode.id).length, 0)
 })
+
+test('two devices changing different fields of one to-do at once both keep their change', async () => {
+  const read = await q.createNode(userId, 'Task', { name: 'Shared', notes: 'old', tags: ['a'] })
+  await q.patchNode(userId, read, { name: 'Shared', notes: 'phone', tags: ['a'] })
+  await q.patchNode(userId, read, { name: 'Renamed', notes: 'old' })
+  assert.deepEqual(await propsOf(read.id), { name: 'Renamed', notes: 'phone' })
+})
+
+test('the version moves with every edit, also one stamped earlier than the latest', async () => {
+  const { versionOf } = await import('@/lib/sync-version')
+  const { getDb } = await import('@/lib/db')
+  const { sql } = await import('drizzle-orm')
+  const a = await q.createNode(userId, 'Task', { name: 'A' })
+  const b = await q.createNode(userId, 'Task', { name: 'B' })
+  await q.updateNode(userId, b.id, { name: 'B2' })
+  const before = await versionOf(userId)
+  assert.equal(await versionOf(userId), before)
+  await getDb().run(sql`update nodes set updated_at = '2025-06-01T10:00:00.000Z' where id = ${a.id}`)
+  const between = await versionOf(userId)
+  assert.notEqual(between, before)
+  await getDb().run(sql`update nodes set updated_at = '2025-06-01T10:00:00.001Z' where id = ${a.id}`)
+  assert.notEqual(await versionOf(userId), between, 'a millisecond is enough')
+})

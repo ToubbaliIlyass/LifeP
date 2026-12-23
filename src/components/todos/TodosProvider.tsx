@@ -186,31 +186,31 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
 
   const busy = () => inflight.current > 0 || queue.current.size > 0
 
-  const load = useCallback(() => {
-    if (busy()) { reloadWanted.current = true; return }
+  /** Puts the server's lists on screen and answers with their version. Throws when it could not, so it is asked for again (src/lib/live-sync.ts). */
+  const load = useCallback(async (signal: AbortSignal) => {
+    if (busy()) throw new Error('a write is on its way')
     const tz = clockZone() ?? ''
-    fetch(`/api/todos${tz ? `?tz=${encodeURIComponent(tz)}` : ''}`)
-      .then((r) => {
-        // A server that answers with an error is down; one that does not answer at all is, too,
-        // unless this device is simply offline (which has its own say, see TuckStatus).
-        setDown(r.status >= 500)
-        return r.ok ? r.json() : null
-      })
-      .then((d: TodosPayload | null) => {
-        if (!d) return
-        // Something was changed while this was in the air: ask again after it.
-        if (busy()) { reloadWanted.current = true; return }
-        setData(d)
-      })
-      .catch(() => { if (navigator.onLine) setDown(true) })
+    let res: Response
+    try {
+      res = await fetch(`/api/todos${tz ? `?tz=${encodeURIComponent(tz)}` : ''}`, { cache: 'no-store', signal })
+    } catch (e) {
+      // No answer at all is a server that is down, unless this device is simply offline (which has its own say, see TuckStatus).
+      if (navigator.onLine) setDown(true)
+      throw e
+    }
+    setDown(res.status >= 500)
+    if (!res.ok) throw new Error(String(res.status))
+    const d = (await res.json()) as TodosPayload
+    signal.throwIfAborted()
+    if (busy()) throw new Error('changed meanwhile')
+    setData(d)
+    return d.v ?? ''
   }, [])
-  useEffect(() => { loadRef.current = load }, [load])
-
-  useEffect(() => { load() }, [load])
+  // Whatever changed on another device, a moment later; and when asked.
+  const reload = useLiveSync(load)
+  useEffect(() => { loadRef.current = reload }, [reload])
   // The assistant, a plan, an approval elsewhere: whatever changed, redraw.
-  useDataChanged(load)
-  // And whatever changed on another device, a moment later.
-  useLiveSync(load)
+  useDataChanged(reload)
 
   // Today rolls over at midnight without anyone touching the page.
   useEffect(() => {
@@ -577,10 +577,10 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     lists: data?.lists ?? [],
     events: data?.events ?? [],
     patch, toggle, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList, convertList,
-    dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, requestOpen, takeOpenRequest, reload: load,
+    dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, requestOpen, takeOpenRequest, reload,
     saving, down, archived: data?.archived ?? 0,
   }), [data, draft, saving, down, patch, toggle, skip, resolveEvent, remove, startDraft, endDraft, patchList, createList, removeList, convertList,
-    dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, requestOpen, takeOpenRequest, load])
+    dragId, dragIds, setDragId, setDragIds, plusDragging, setPlusDragging, requestOpen, takeOpenRequest, reload])
 
   return (
     <TodosContext.Provider value={value}>

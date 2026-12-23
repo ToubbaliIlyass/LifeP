@@ -1,4 +1,4 @@
-import { getNodeById, updateNode } from '@/lib/graph/queries'
+import { getNodeById, patchNode } from '@/lib/graph/queries'
 import { moveTaskTime } from '@/lib/task-time'
 import { skipOccurrence, unskipOccurrence } from '@/lib/skip'
 
@@ -22,7 +22,7 @@ export async function skipTask(
   const props = node.properties as Record<string, unknown>
   const result = opts.undo ? unskipOccurrence(props, opts.date ?? '') : skipOccurrence(props, opts.today, opts.date)
   if (!result.ok) return result
-  await updateNode(userId, taskId, result.props)
+  await patchNode(userId, node, result.props)
   if (opts.undo) await moveTaskTime(userId, taskId, result.to, result.from)
   else await moveTaskTime(userId, taskId, result.from, result.to)
   return { ok: true, from: result.from, to: result.to }

@@ -146,6 +146,8 @@ export interface DayEvent {
 }
 
 export interface TodosPayload {
+  /** The version of the data this was built from (src/lib/sync-version.ts). */
+  v?: string
   date: string
   todos: Todo[]
   lists: TodoList[]

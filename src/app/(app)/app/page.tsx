@@ -147,7 +147,8 @@ export default function Home() {
 
   useEffect(() => {
     const sent = startSample()
-    fetch('/api/settings', { cache: 'no-store' })
+    // The app waits for this to open: on a dead connection, not for long.
+    fetch('/api/settings', { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
       .then((r) => { noteServerTime(r, sent); return r.ok ? r.json() : null })
       .then((d: { settings: Settings } | null) => {
         if (!d) return
@@ -178,7 +179,7 @@ export default function Home() {
   const refreshCount = useCallback(() => {
     // Asked every few seconds anyway, so it is also what notices the device's clock being moved.
     const sent = startSample()
-    fetch('/api/proposals', { cache: 'no-store' })
+    fetch('/api/proposals', { cache: 'no-store', signal: AbortSignal.timeout(8_000) })
       .then((r) => { noteServerTime(r, sent); return r.json() })
       .then(({ proposals }: { proposals: unknown[] }) => {
         if (lastCount.current !== null && proposals.length > lastCount.current) window.dispatchEvent(new Event(PROPOSAL_NEW))

@@ -1,7 +1,7 @@
 import { applyReminderChanges } from '@/lib/reminders'
 import { nowFor } from '@/lib/reminders-server'
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
-import { getNodeById, updateNode } from '@/lib/graph/queries'
+import { getNodeById, patchNode } from '@/lib/graph/queries'
 import { relink } from '@/lib/graph/relink'
 import { doneDatesOf, prayerKeyOf, withPrayerDone } from '@/lib/prayers'
 import { blockStartFor, forgetDone, recordDone, seriesOf } from '@/lib/availability'
@@ -119,7 +119,7 @@ export async function PATCH(
     }
   }
 
-  await updateNode(user.id, id, props)
+  const written = await patchNode(user.id, node, props)
 
   // The clock, after the day is settled: a moved day takes its time along.
   if (node.type === 'Task') {
@@ -149,7 +149,7 @@ export async function PATCH(
     if (prayer) {
       wasDone = doneDatesOf(props).includes(clock.date)
       props.doneDates = withPrayerDone(props, clock.date, body.done)
-      await updateNode(user.id, id, props)
+      await patchNode(user.id, written, props)
     } else {
       const change = await setTaskStatus(user.id, id, body.done ? 'done' : 'todo', clock.date)
       spawned = change?.spawned ?? null

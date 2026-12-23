@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { getDb } from '@/lib/db'
 import { edges, nodes } from '@/lib/db/schema'
 import type { Edge, NewEdge, NewNode, Node } from '@/lib/db/schema'
@@ -106,6 +106,30 @@ export async function updateNode(
     .where(and(eq(nodes.id, nodeId), eq(nodes.userId, userId)))
     .returning()
     .get()
+}
+
+/**
+ * Writes what differs between `node`, as it was read, and `next`: only those
+ * fields, in one statement. Two devices changing different fields of one
+ * to-do at the same moment both keep their change.
+ */
+export async function patchNode(userId: number, node: Node, next: Record<string, unknown>): Promise<Node> {
+  const was = node.properties as Record<string, unknown>
+  const same = (k: string) => JSON.stringify(was[k]) === JSON.stringify(next[k])
+  const changed = [...new Set([...Object.keys(was), ...Object.keys(next)])].filter((k) => !same(k))
+  if (!changed.length) return node
+  const path = (k: string) => `$.${JSON.stringify(k)}`
+  const gone = changed.filter((k) => next[k] === undefined).map((k) => sql`, ${path(k)}`)
+  const set = changed.filter((k) => next[k] !== undefined).map((k) => sql`, ${path(k)}, json(${JSON.stringify(next[k])})`)
+  let properties = sql`${nodes.properties}`
+  if (gone.length) properties = sql`json_remove(${properties}${sql.join(gone)})`
+  if (set.length) properties = sql`json_set(${properties}${sql.join(set)})`
+  return (await getDb()
+    .update(nodes)
+    .set({ properties, updatedAt: new Date().toISOString() })
+    .where(and(eq(nodes.id, node.id), eq(nodes.userId, userId)))
+    .returning()
+    .get()) ?? node
 }
 
 /**
