@@ -23,13 +23,15 @@ export function onWake(fn: () => void): () => void {
 /**
  * Keeps what is on screen in step with the database, whichever device changed
  * it (the rules are in src/lib/live-sync.ts). `load` puts the lists on screen
- * and answers with their version; the first one given is kept. A hidden tab asks nothing. Returns a way to
+ * and answers with their version; the first one given is kept. `session` hears
+ * whether the user is still signed in. A hidden tab asks nothing. Returns a way to
  * load now.
  */
-export function useLiveSync(load: (signal: AbortSignal) => Promise<string>): () => void {
+export function useLiveSync(load: (signal: AbortSignal) => Promise<string>, session: (signedIn: boolean) => void): () => void {
   const [sync] = useState(() => liveSync({
     version: async (signal) => {
       const res = await fetch('/api/sync', { cache: 'no-store', signal })
+      session(res.status !== 401)
       if (!res.ok) throw new Error(String(res.status))
       return ((await res.json()) as { v: string }).v
     },

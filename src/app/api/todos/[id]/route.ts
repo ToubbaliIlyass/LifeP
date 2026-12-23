@@ -30,7 +30,7 @@ function put(props: Record<string, unknown>, key: string, value: unknown) {
  *
  * Body, all optional: { title, notes, when, evening, someday, deadline,
  *   repeats, repeatDays, reminder, time, minutes, tags, checklist, sessions, order, listId, headingId,
- *   headings, areaId, done }
+ *   headings, areaId, done, at } — `at` is the moment it was ticked, when that is not now.
  */
 export async function PATCH(
   request: Request,
@@ -146,26 +146,31 @@ export async function PATCH(
   let spawned: { id: number } | null = null
   if (node.type === 'Task' && typeof body.done === 'boolean') {
     let wasDone: boolean
+    // Ticked offline, it may arrive much later: it was done when it was ticked.
+    const at = typeof body.at === 'string' ? Date.parse(body.at) : NaN
+    const then = at <= Date.now() && at > Date.now() - 30 * 86_400_000 ? new Date(at) : new Date()
+    const ticked = await clockFor(user.id, body.tz, then)
     if (prayer) {
-      wasDone = doneDatesOf(props).includes(clock.date)
-      props.doneDates = withPrayerDone(props, clock.date, body.done)
+      wasDone = doneDatesOf(props).includes(ticked.date)
+      props.doneDates = withPrayerDone(props, ticked.date, body.done)
       await patchNode(user.id, written, props)
     } else {
       const change = await setTaskStatus(user.id, id, body.done ? 'done' : 'todo', clock.date)
       spawned = change?.spawned ?? null
+      if (change && body.done && change.previous !== 'done') await patchNode(user.id, change.task, { ...(change.task.properties as Record<string, unknown>), completedAt: then.toISOString() })
       wasDone = change?.previous === 'done'
       if (!change) wasDone = body.done
     }
     // When it actually got done is what the planner learns from, and what
     // the to-do's rhythm shows — see recordDone.
     if (body.done !== wasDone) {
-      const tick = { itemType: 'Task', itemId: seriesOf(node), sourceId: id, date: clock.date }
+      const tick = { itemType: 'Task', itemId: seriesOf(node), sourceId: id, date: ticked.date }
       if (body.done) {
         await recordDone(user.id, {
           ...tick,
           name: typeof props.name === 'string' ? props.name : `Task #${id}`,
-          minute: clock.minutes,
-          plannedMinute: prayer ? null : await blockStartFor(user.id, id, typeof props.dueDate === 'string' ? props.dueDate : clock.date),
+          minute: ticked.minutes,
+          plannedMinute: prayer ? null : await blockStartFor(user.id, id, typeof props.dueDate === 'string' ? props.dueDate : ticked.date),
         })
       } else {
         await forgetDone(user.id, tick)

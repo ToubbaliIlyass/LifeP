@@ -4,7 +4,6 @@ import { Tuck } from '@/components/ui/Tuck'
 import { planCatchUp } from '@/lib/catch-up'
 import { dayName } from '@/lib/catch-up-label'
 import { useTodos } from '@/components/todos/TodosProvider'
-import { useUndo } from '@/components/undo/UndoProvider'
 import { BTN_PRIMARY, BTN_GHOST } from '@/components/ui/buttons'
 
 /**
@@ -15,19 +14,17 @@ import { BTN_PRIMARY, BTN_GHOST } from '@/components/ui/buttons'
  * ahead. One tap, and Undo puts every one back. Said as a fact and an offer, never as blame.
  */
 export function CatchUp({ date, onAway }: { date: string; onAway: () => void }) {
-  const { todos, lists, patch } = useTodos()
-  const { record } = useUndo()
+  const { todos, lists, move } = useTodos()
   const plan = planCatchUp(todos, date, lists)
   if (!plan || plan.moves.length === 0) return null
 
   const away = onAway
   const lighten = () => {
-    const before = plan.moves.map((m) => {
-      const t = todos.find((x) => x.id === m.id)!
-      return { id: m.id, when: t.when, time: t.time, timePlanned: t.timePlanned }
-    })
-    for (const m of plan.moves) patch(m.id, { when: m.to, time: null, timePlanned: false })
-    record(`Spread ${plan.moves.length} missed to-dos`, () => { for (const b of before) patch(b.id, { when: b.when, time: b.time, timePlanned: b.timePlanned }) })
+    move(
+      plan.moves.map((m) => ({ todo: todos.find((x) => x.id === m.id)!, set: { when: m.to, time: null, timePlanned: false } })),
+      'Today is lighter',
+      `${plan.moves.length} ${plan.moves.length === 1 ? 'to-do' : 'to-dos'} moved to the days until ${dayName(last, date)}.`,
+    )
     away()
   }
   const last = plan.moves[plan.moves.length - 1].to

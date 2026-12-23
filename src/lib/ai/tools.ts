@@ -23,7 +23,7 @@ import { clockIn, type UserClock } from '@/lib/clock'
  * signal log (it is summarised into context instead). Matters more now that
  * these tools are also reachable by outside chatbots over MCP.
  */
-const PRIVATE_TYPES = new Set(['ApiToken', 'ActivitySignal', 'Settings', 'CanvasCredential', 'PushDevice', 'AiUsage'])
+const PRIVATE_TYPES = new Set(['ApiToken', 'ActivitySignal', 'Settings', 'CanvasCredential', 'PushDevice', 'AiUsage', 'SyncOp'])
 
 /**
  * Every read the assistant makes, minus what it may not see.

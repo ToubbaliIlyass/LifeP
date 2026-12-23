@@ -87,6 +87,9 @@ export const TIPS: Tip[] = [
   { id: 'timetable', title: 'See today on the clock', body: 'Switch Today to the timetable. Click an empty hour to add a to-do, drag one onto an hour, or stretch it by its edges. On a phone, tap it, then the hour.', when: (c) => c.todos.some((t) => !t.done && !t.time) },
   { id: 'event-lists', title: 'Events can belong to a project', body: 'Open an event and pick a project or area at the bottom. It shows on that page with its next day, so a launch review sits with the launch.', when: (c) => c.lists.some((l) => !l.done) },
   { id: 'convert-list', title: 'A project can become an area', body: 'Right-click a project or area in the sidebar, or open its … menu, and turn it into the other. Its to-dos come along, and Undo puts it back.', when: (c) => c.lists.some((l) => !l.done) },
+  { id: 'offline', title: 'No signal? Carry on', body: 'With the app open, keep adding, editing and ticking offline. A small crossed-out cloud marks what is still to be sent, and it goes by itself when you’re back.' },
+  { id: 'added-elsewhere', title: 'Add it for another day, from anywhere', body: 'Type “Call the bank tomorrow 7pm” on any list. A toast says which day it went to, with Undo.' },
+  { id: 'complete-list', title: 'Finish a project in one go', body: 'Choose Complete project. If to-dos are still open, tick them all off or move them to your Inbox. Undo puts everything back.', when: (c) => c.lists.some((l) => l.kind === 'project' && !l.done) },
   { id: 'export', title: 'Your data is yours', body: 'Settings, Data: export everything as one file, or import it back.', action: { label: 'Open Settings', kind: 'go', to: 'settings' } },
 ]
 

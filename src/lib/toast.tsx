@@ -221,9 +221,9 @@ export function toastTip(tip: { title: string; body: string }, action?: { label:
 }
 
 /** Stays for as long as it is true (offline, saving): drop it with `toastDismiss` when it is not. */
-export function toastStanding(id: string, pose: TuckState, line: string) {
+export function toastStanding(id: string, pose: TuckState, line: string, action?: { label: string; run: () => void }) {
   const tone = toneForPose(pose)
-  return show(tone, { id, title: WORD[tone], description: line, duration: null, pose, sound: false, autopilot: { expand: 150, collapse: 60_000 } })
+  return show(tone, { id, title: WORD[tone], description: line, duration: null, pose, sound: false, autopilot: { expand: 150, collapse: 60_000 }, button: action ? { title: action.label, onClick: action.run } : undefined })
 }
 
 /** A reminder: red, stays until you answer it. `actions` are small tap targets under the line. */

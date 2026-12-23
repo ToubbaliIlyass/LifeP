@@ -6,9 +6,10 @@ import { toastDismiss, toastStanding, toastTuck } from '@/lib/toast'
 import { loadArt } from '@/lib/tuck/art'
 import { instantNow, wallNow } from '@/lib/wallclock'
 import { dayFacts, momentFor, type Mood } from '@/lib/tuck/mood'
-import { PROPOSAL_NEW, SAVE_FAILED, SAY, TICKED } from '@/lib/tuck/events'
+import { PROPOSAL_NEW, SAY, TICKED } from '@/lib/tuck/events'
 import { progress } from '@/lib/todo-views'
 import { useOnline } from '@/lib/tuck/useOnline'
+import { useOutbox } from '@/lib/outbox-client'
 
 /** A save quicker than this is not worth a mention. */
 const SLOW_SAVE_MS = 900
@@ -27,7 +28,11 @@ type Said = Pick<Mood, 'state' | 'line'>
  * nothing here ever asks anything of you.
  */
 export function TuckStatus({ onNavigate }: { onNavigate?: (view: string) => void }) {
-  const { todos, lists, events, saving } = useTodos()
+  const { todos, lists, events } = useTodos()
+  const { ops, loose, signedOut } = useOutbox()
+  const waiting = ops.filter((o) => !o.acked && !o.refused)
+  const saving = waiting.length > 0
+  const failing = waiting.some((o) => o.failed > 0)
   const online = useOnline()
   const [slow, setSlow] = useState(false)
 
@@ -61,17 +66,14 @@ export function TuckStatus({ onNavigate }: { onNavigate?: (view: string) => void
       const m = momentFor(done, was, is, finished)
       if (m) say(m, undo && { label: 'Undo', run: undo, undo: true })
     }
-    const onFail = () => say({ state: 'error', line: 'Oops, that didn’t work. Let’s try again.' })
     const onProposal = () => say({ state: 'curious', line: 'Ooh, something new showed up.' }, onNavigate ? { label: 'Take a look', run: () => onNavigate('proposals') } : undefined)
     const onSay = (e: Event) => say((e as CustomEvent<Said>).detail)
     window.addEventListener(SAY, onSay)
     window.addEventListener(TICKED, onTick)
-    window.addEventListener(SAVE_FAILED, onFail)
     window.addEventListener(PROPOSAL_NEW, onProposal)
     return () => {
       window.removeEventListener(SAY, onSay)
       window.removeEventListener(TICKED, onTick)
-      window.removeEventListener(SAVE_FAILED, onFail)
       window.removeEventListener(PROPOSAL_NEW, onProposal)
     }
   }, [say, onNavigate])
@@ -83,13 +85,18 @@ export function TuckStatus({ onNavigate }: { onNavigate?: (view: string) => void
     return () => clearTimeout(on)
   }, [saving])
 
-  // "Offline" and "saving" stay only as long as they are true.
+  // Each of these stays only as long as it is true, and the one that explains the most is the one shown.
+  const state = signedOut ? 'signed-out' : !online ? 'offline' : failing ? 'failing' : slow ? 'saving' : null
   useEffect(() => {
-    if (!online) { toastStanding('acture-offline', 'offline', 'Offline, but cosy. I’ll keep everything safe.'); return () => toastDismiss('acture-offline') }
-  }, [online])
-  useEffect(() => {
-    if (online && slow) { toastStanding('acture-saving', 'syncing', 'Saving, one moment.'); return () => toastDismiss('acture-saving') }
-  }, [online, slow])
+    if (!state) return
+    // Where this device could not store them, only the open page has them.
+    const kept = loose ? 'Keep this page open, or your changes will be lost.' : null
+    if (state === 'signed-out') toastStanding('acture-status', 'nudge', kept ?? 'You’re signed out. Your changes are kept on this device until you sign in.', { label: 'Sign in', run: () => window.location.assign('/login') })
+    else if (state === 'offline') toastStanding('acture-status', 'offline', `You’re offline. ${kept ?? 'What you change is kept on this device and sent when you’re back.'}`)
+    else if (state === 'failing') toastStanding('acture-status', 'error', `I can’t reach Acture. ${kept ?? 'Your changes are kept on this device, and I’ll keep trying.'}`)
+    else toastStanding('acture-status', 'syncing', 'Saving, one moment.')
+    return () => toastDismiss('acture-status')
+  }, [state, loose])
 
   return null
 }

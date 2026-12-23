@@ -7,6 +7,7 @@ import { useDrawerSwipe } from '@/lib/useDrawerSwipe'
 import { addDays } from '@/lib/date'
 import { byOrder, counts, progress, type StandardView } from '@/lib/todo-views'
 import type { Todo, TodoList } from '@/lib/todos'
+import { outbox } from '@/lib/outbox-client'
 import { useTodos } from './TodosProvider'
 import { AreaIcon, AreaStylePicker, ProgressRing, VIEW_META, areaTone } from './parts'
 import { AttachButton } from '@/components/chat/attachments'
@@ -161,7 +162,7 @@ export function Sidebar({
   /** Opens the assistant with these attached. */
   onAttach: (files: FileList) => void
 }) {
-  const { todos, lists, date, patch, toggle, dragId, dragIds, setDragIds, plusDragging, setPlusDragging, startDraft, createList, patchList, removeList, convertList } = useTodos()
+  const { todos, lists, date, patch, toggle, dragId, dragIds, setDragIds, plusDragging, setPlusDragging, startDraft, createList, patchList, removeList, completeList, convertList } = useTodos()
   const asideRef = useRef<HTMLElement>(null)
   const swipe = useDrawerSwipe(asideRef, open, onClose)
   const [over, setOver] = useState<string | null>(null)
@@ -169,7 +170,8 @@ export function Sidebar({
   /** Right-clicked: which list, and where the pointer was. */
   const [menu, setMenu] = useState<{ list: TodoList; x: number; y: number } | null>(null)
   /** Being renamed in place. */
-  const [renaming, setRenaming] = useState<number | null>(null)
+  const [renamed, setRenaming] = useState<number | null>(null)
+  const renaming = renamed === null ? null : outbox.idOf(renamed)
   // Shared with Settings' own picker, so the two always agree — see src/lib/useMode.ts.
   const { dark, toggle: toggleMode } = useMode()
 
@@ -463,6 +465,16 @@ export function Sidebar({
             <button onClick={onQuickFind} aria-label="Quick Find" className={TOOL}><Search className="w-5 h-5" /></button>
             <button onClick={() => onSelect('settings')} aria-label="Settings" className={TOOL}><SlidersHorizontal className="w-5 h-5" /></button>
           </div>
+          {/* The foot of the sidebar, where a computer shows this, is not on a phone. */}
+          {pendingCount > 0 && (
+            <div className={`${GROUP} md:hidden`}>
+              <button onClick={() => onSelect('proposals')} aria-current={view === 'proposals' ? 'page' : undefined} className={`${ROW} font-medium`}>
+                <ProposalsIcon className="w-4 h-4 shrink-0 text-primary-ink" />
+                <span className="flex-1">To review</span>
+                <span className="min-w-5 rounded-full bg-primary px-1.5 text-center text-[length:calc(12px*var(--ts))] font-semibold leading-5 tabular-nums text-primary-foreground">{pendingCount}</span>
+              </button>
+            </div>
+          )}
           <div className={GROUP}>
             {standard('inbox', c.inbox)}
             <div className="h-3 max-md:hidden" />
@@ -663,7 +675,7 @@ export function Sidebar({
               {l.kind === 'area' ? <Circle className="h-[18px] w-[18px]" /> : <Folder className="h-[18px] w-[18px]" />}
               {l.kind === 'area' ? 'Turn into a project' : 'Turn into an area'}
             </button>
-            <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); patchList(l.id, { done: true }); if (view === target) onSelect('anytime') }}>
+            <button role="menuitem" className={MENU_ITEM} onClick={() => { close(); completeList(l, () => { if (view === target) onSelect('anytime') }) }}>
               <Check className="h-[18px] w-[18px]" />{l.kind === 'project' ? 'Complete project' : 'Complete area'}
             </button>
             <button role="menuitem" className={`${MENU_ITEM} text-red-500`} onClick={() => { close(); removeList(l); if (view === target) onSelect('anytime') }}>

@@ -148,6 +148,10 @@ export interface DayEvent {
 export interface TodosPayload {
   /** The version of the data this was built from (src/lib/sync-version.ts). */
   v?: string
+  /** Whose lists these are. */
+  user?: number
+  /** Changes the device asked about because it never heard whether they landed (src/lib/sync-ops.ts). */
+  landed?: { id: string; status: number; body: Record<string, unknown> }[]
   date: string
   todos: Todo[]
   lists: TodoList[]
