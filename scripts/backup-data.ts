@@ -8,6 +8,8 @@
  * .env file is read. Prints counts, never content. See docs/encryption.md.
  */
 import { createClient } from '@libsql/client'
+import { drizzle } from 'drizzle-orm/libsql'
+import { migrate } from 'drizzle-orm/libsql/migrator'
 import { parseArgs } from 'node:util'
 import { backup, restore } from '@/lib/db/backup'
 
@@ -19,6 +21,9 @@ async function main() {
   console.log(`Database: ${url.split('?')[0]}`)
   if (values.restore) {
     if (!values.yes) throw new Error('A restore writes into the database above. Add --yes.')
+    // A new database has no tables yet: made from drizzle/, run from the project folder.
+    const has = await client.execute("select 1 from sqlite_master where type = 'table' and name = 'users'")
+    if (!has.rows.length) await migrate(drizzle(client), { migrationsFolder: 'drizzle' })
     console.log('Restored rows:', await restore(client, values.restore))
   } else {
     const { file, rows } = await backup(client, url, values.dir)
