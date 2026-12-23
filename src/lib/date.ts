@@ -1,4 +1,6 @@
-import { wallNow } from '@/lib/wallclock'
+import { wallNow, wallOf } from '@/lib/wallclock'
+import { instantOf } from '@/lib/zone-offset'
+
 /**
  * Formats a Date as YYYY-MM-DD using its LOCAL calendar date.
  *
@@ -18,9 +20,14 @@ export function localDateStr(date: Date): string {
 }
 
 export function todayStr(): string {
-  // The wall clock: the zone pinned in Settings, when there is one. On the
-  // server it is always the plain clock — see src/lib/wallclock.ts.
+  // The wall clock: see src/lib/wallclock.ts. On the server this is the
+  // server's day, so anything that knows the user's passes it instead.
   return localDateStr(wallNow())
+}
+
+/** The user's day (YYYY-MM-DD) a stored moment falls on: when something was finished. In the browser. */
+export function dayOf(iso: string): string {
+  return localDateStr(wallOf(instantOf(iso)))
 }
 
 /** Adds (or subtracts, for negative `days`) whole days to a YYYY-MM-DD date string. */

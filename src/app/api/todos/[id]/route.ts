@@ -151,7 +151,7 @@ export async function PATCH(
       props.doneDates = withPrayerDone(props, clock.date, body.done)
       await updateNode(user.id, id, props)
     } else {
-      const change = await setTaskStatus(user.id, id, body.done ? 'done' : 'todo')
+      const change = await setTaskStatus(user.id, id, body.done ? 'done' : 'todo', clock.date)
       spawned = change?.spawned ?? null
       wasDone = change?.previous === 'done'
       if (!change) wasDone = body.done

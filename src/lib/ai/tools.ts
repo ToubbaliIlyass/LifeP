@@ -487,7 +487,7 @@ export function buildTools(
         approximate: z.boolean().optional().describe('true when the time is a guess from words like "this morning"'),
         completed: z.boolean().optional().describe('false if they only worked on it without finishing'),
       }),
-      execute: async (input) => logActivity(user.id, input),
+      execute: async (input) => logActivity(user.id, input, clockNow().date),
     }),
 
     skipOccurrence: tool({

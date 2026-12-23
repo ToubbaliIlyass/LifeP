@@ -22,7 +22,7 @@ export interface StatusChange {
  * Learning signals are the caller's business, because only the caller knows
  * whether this was a click or a report, and when it really happened.
  */
-export async function setTaskStatus(userId: number, taskId: number, status: string): Promise<StatusChange | null> {
+export async function setTaskStatus(userId: number, taskId: number, status: string, today = todayStr()): Promise<StatusChange | null> {
   const task = await getNodeById(userId, taskId)
   if (!task || task.type !== 'Task') return null
 
@@ -45,7 +45,7 @@ export async function setTaskStatus(userId: number, taskId: number, status: stri
   const recurrence = props.recurrence as Recurrence | undefined
   let spawned: { id: number } | null = null
   if (status === 'done' && previous !== 'done' && recurrence?.frequency) {
-    const baseDate = typeof props.dueDate === 'string' ? props.dueDate : todayStr()
+    const baseDate = typeof props.dueDate === 'string' ? props.dueDate : today
     const next = nextDueDate(baseDate, recurrence.frequency, recurrence.daysOfWeek ?? null)
     // A deadline is where a repeating to-do stops: "review every day, due
     // Wednesday" means every day up to Wednesday, and nothing after it.

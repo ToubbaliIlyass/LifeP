@@ -1,3 +1,5 @@
+import { isTimeZone, offsetMinutes } from '@/lib/zone-offset'
+
 /**
  * Prayer times from the sun's position.
  *
@@ -194,12 +196,6 @@ export function computePrayerTimes(input: PrayerInput): Record<Prayer | 'sunrise
  * actually was then, not whatever it is now.
  */
 export function utcOffsetHours(timeZone: string, date: string): number {
-  try {
-    const at = new Date(date + 'T12:00:00Z')
-    const asUtc = new Date(at.toLocaleString('en-US', { timeZone: 'UTC' }))
-    const asLocal = new Date(at.toLocaleString('en-US', { timeZone }))
-    return (asLocal.getTime() - asUtc.getTime()) / 3_600_000
-  } catch {
-    return 0
-  }
+  if (!isTimeZone(timeZone)) return 0
+  return offsetMinutes(timeZone, new Date(date + 'T12:00:00Z')) / 60
 }

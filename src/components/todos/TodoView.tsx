@@ -18,7 +18,7 @@ import {
   DAYS, MONTHS_LONG, STANDARD_VIEWS, byDay, byOrder, deadlineLabel, inDoneList, inInbox, isAnytime, isSomeday, isToday,
   canSkip, isUpcoming, parseDay, skipLabel, progress, relDate, repeatLabel, upcomingDay, type StandardView,
 } from '@/lib/todo-views'
-import { addDays } from '@/lib/date'
+import { addDays, dayOf } from '@/lib/date'
 import { clockZone } from '@/lib/wallclock'
 import { notifyDataChanged } from '@/lib/dataSignal'
 import { Tuck } from '@/components/ui/Tuck'
@@ -26,7 +26,7 @@ import type { TuckState } from '@/lib/tuck/states'
 import { DRAFT_ID, useTodos } from './TodosProvider'
 import { AutoTextarea, TodoEditor, reminderLabel, type PopKind } from './TodoEditor'
 import { askForNotifications } from '@/lib/notify'
-import { lead as leadTime } from '@/lib/reminders'
+import { endOf, lead as leadTime } from '@/lib/reminders'
 import { wallNow } from '@/lib/wallclock'
 import { EventEditor } from './EventEditor'
 import { DayTimetable } from './DayTimetable'
@@ -1088,10 +1088,8 @@ export function TodoView({
       ].sort((a, b) => b.at.localeCompare(a.at))
       const days = new Map<string, typeof items>()
       for (const it of items) {
-        const at = it.at ? new Date(it.at) : null
-        const key = at && !Number.isNaN(at.getTime())
-          ? `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`
-          : today
+        const on = it.at ? dayOf(it.at) : ''
+        const key = /^\d{4}-\d{2}-\d{2}$/.test(on) ? on : today
         days.set(key, [...(days.get(key) ?? []), it])
       }
       // Days older than a month are put away, under one line that opens them.
@@ -1583,9 +1581,10 @@ export function TodoView({
           <PopHead>Remind me{t.time ? ` · it’s at ${t.time}` : ''}</PopHead>
           {t.time ? (
             <>
-              {t.type === 'Task' && !t.noAutoRemind
-                ? <p className={`${MENU} text-muted-foreground`}><Bell className="w-[18px] h-[18px]" /><span className="flex-1">At {t.time} · automatic</span><Check className="w-4 h-4" /></p>
-                : toggle(`At ${t.time}`, t.reminder === t.time, { reminder: t.reminder === t.time ? null : t.time })}
+              {t.type === 'Task' && !t.noAutoRemind && (
+                <p className={`${MENU} text-muted-foreground`}><Bell className="w-[18px] h-[18px]" /><span className="flex-1">When it ends, {endOf(day, t).slice(11)} · automatic</span><Check className="w-4 h-4" /></p>
+              )}
+              {toggle(`When it starts, ${t.time}`, t.reminder === t.time, { reminder: t.reminder === t.time ? null : t.time })}
               {[10, 30, 60, 1440].map((m) => toggle(`${leadTime(m)} before`, leads.includes(m), { remindBefore: leads.includes(m) ? leads.filter((x) => x !== m) : [...leads, m] }, Clock))}
             </>
           ) : (

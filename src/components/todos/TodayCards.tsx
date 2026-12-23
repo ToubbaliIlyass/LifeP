@@ -13,7 +13,7 @@ import { EMPTY_TIP_STATE, chooseTip, type TipState } from '@/lib/tips'
 import { safeGet, safeSet } from '@/lib/storage'
 import { awayKey, pickTodayCard } from '@/lib/today-card'
 import { dayFacts } from '@/lib/tuck/mood'
-import { wallNow } from '@/lib/wallclock'
+import { useWallNow } from '@/lib/useWallNow'
 
 /**
  * The top of Today is one slot: a message from Tuck (src/lib/today-card.ts
@@ -23,7 +23,7 @@ import { wallNow } from '@/lib/wallclock'
  */
 export function TodayCards({ date, timetable = false }: { date: string; timetable?: boolean }) {
   const { ready, todos, lists, events } = useTodos()
-  const [now, setNow] = useState(() => wallNow())
+  const now = useWallNow()
   // Put-away is remembered on this device, so it is read after mount, once
   // the server and the first client render agree.
   const [mounted, setMounted] = useState(false)
@@ -31,8 +31,6 @@ export function TodayCards({ date, timetable = false }: { date: string; timetabl
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read after mount, so server and first client render agree
     setMounted(true)
-    const id = setInterval(() => setNow(wallNow()), 60_000)
-    return () => clearInterval(id)
   }, [])
 
   const away = (key: string) => safeGet('local', key) === '1'

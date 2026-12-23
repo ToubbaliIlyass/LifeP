@@ -212,11 +212,11 @@ async function reflectOnCalendar(
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
-export async function logActivity(userId: number, input: LogInput): Promise<LogResult> {
+export async function logActivity(userId: number, input: LogInput, today = todayStr()): Promise<LogResult> {
   const what = input.what.trim()
   if (!what) return { logged: false, matched: null, markedDone: false, plannedFor: null, reflected: null, error: 'Say what was done.' }
 
-  const date = input.date && DATE.test(input.date) ? input.date : todayStr()
+  const date = input.date && DATE.test(input.date) ? input.date : today
   const start = input.start && TIME.test(input.start) ? toMinutes(input.start) : null
   const end = input.end && TIME.test(input.end) ? toMinutes(input.end) : null
   if (start !== null && end !== null && end <= start) {
@@ -236,7 +236,7 @@ export async function logActivity(userId: number, input: LogInput): Promise<LogR
         markedDone = true
       }
     } else if (p.status !== 'done') {
-      await setTaskStatus(userId, item.id, 'done')
+      await setTaskStatus(userId, item.id, 'done', today)
       markedDone = true
     }
   }

@@ -15,7 +15,7 @@
  */
 
 import { activeDaysOf } from '@/lib/week-reflection'
-import { localDateStr } from '@/lib/date'
+import { dayOf, localDateStr } from '@/lib/date'
 import { daysBetween, isToday } from '@/lib/todo-views'
 import type { DayEvent, Todo, TodoList } from '@/lib/todos'
 import { inDoneList } from '@/lib/todo-views'
@@ -60,7 +60,7 @@ export function dayFacts(i: MoodInput): DayFacts {
   const today = localDateStr(i.now)
   const live = i.todos.filter((t) => !t.prayerKey && !inDoneList(t, i.lists))
   const open = live.filter((t) => !t.done && isToday(t, today, i.lists))
-  const doneToday = live.filter((t) => t.done && t.doneAt && localDateStr(new Date(t.doneAt)) === today).length
+  const doneToday = live.filter((t) => t.done && t.doneAt && dayOf(t.doneAt) === today).length
   const todays = i.events.filter((e) => e.date === localDateStr(i.now))
   const openEvents = todays.filter((e) => !e.status).length
   const settledEvents = todays.length - openEvents
