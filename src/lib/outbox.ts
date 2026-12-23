@@ -55,6 +55,8 @@ export interface Op extends Change {
   failed: number
   /** The server said no. Kept, with the user's words, until they change or delete it. */
   refused?: boolean
+  /** Picked up from storage, where another tab may have left it or still be working on it. */
+  adopted?: boolean
   /** When the server took it (Outbox.clock): laid over the lists until a load that began later. */
   acked?: number
 }
@@ -213,7 +215,7 @@ export class Outbox {
       try {
         const op = JSON.parse(this.d.store.get(key) ?? '') as Op
         // It may have been on its way when that page went: never assume the server has not seen it.
-        if (op.at <= Date.now() - olderThan) found.push({ ...op, sent: 1, next: 0 })
+        if (op.at <= Date.now() - olderThan) found.push({ ...op, sent: 1, next: 0, adopted: true })
       } catch { this.d.store.remove(key) }
     }
     if (found.length) this.put([...found, ...this.snap.ops].sort((a, b) => a.at - b.at))
@@ -295,6 +297,9 @@ export class Outbox {
   /** Sends what is due. `last`: the page is going away, so everything goes now, in a request that outlives it. */
   async flush(last = false): Promise<void> {
     if (this.user === null || this.snap.signedOut || !this.d.online() || (this.sending && !last)) return
+    // Another tab took it back, changed it or landed it: then it is not ours to send.
+    const ops = this.snap.ops.filter((o) => o.acked || !o.adopted || this.d.store.get(this.key(o.id)) !== null)
+    if (ops.length < this.snap.ops.length) { this.put(ops); this.d.drained() }
     let { batch } = this.due(last)
     const pack = (ops: Op[]) => JSON.stringify({ user: this.user, ops: ops.map(({ id, method, path, body, on, local }) => ({ id, method, path, body, on, local })) })
     if (last) while (batch.length && new Blob([pack(batch)]).size > LAST_BYTES) batch = batch.slice(0, -1)
@@ -392,7 +397,7 @@ export class Outbox {
   loaded(since: number, d: TodosPayload) {
     if (d.user !== undefined) this.open(d.user)
     this.settle(d.landed ?? [])
-    this.put(this.snap.ops.filter((o) => !o.acked || o.acked > since || trimmed(o, d)), { data: d })
+    this.put(this.snap.ops.flatMap((o) => (!o.acked || o.acked > since ? [o] : trimmed(o, d))), { data: d })
   }
 
   /** What the last request said about the session. */
@@ -403,10 +408,10 @@ export class Outbox {
   }
 }
 
-/** The server trims titles; the space just typed stays on screen, or the next word would join the last. */
-function trimmed(op: Op, d: TodosPayload): boolean {
+/** The server trims titles; the space just typed stays on screen, or the next word would join the last. Only the title: anything else is the server's now. */
+function trimmed(op: Op, d: TodosPayload): Op[] {
   const s = op.show[0]
-  if (!s || (s.k !== 'todo' && s.k !== 'list') || typeof s.set.title !== 'string') return false
+  if (!s || (s.k !== 'todo' && s.k !== 'list') || typeof s.set.title !== 'string') return []
   const now = (s.k === 'todo' ? d.todos : d.lists).find((x) => x.id === s.id)?.title
-  return now !== s.set.title && now === s.set.title.trim()
+  return now !== s.set.title && now === s.set.title.trim() ? [{ ...op, show: [{ ...s, set: { title: s.set.title } } as Show] }] : []
 }

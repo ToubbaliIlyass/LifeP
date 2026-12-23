@@ -239,3 +239,27 @@ test('a landed change stays on screen until a load that began after it', async (
   b.loaded(b.loadBegins(), EMPTY)
   assert.equal(b.snapshot().ops.length, 0)
 })
+
+test('taken back in one tab, a change is not sent by another that had picked it up', async () => {
+  const a = page()
+  net = 'off'
+  const op = a.add({ ...add('Second thoughts'), typed: true })
+  const b = page()
+  assert.equal(waiting(b).length, 1)
+  await pause()
+  assert.equal(a.cancel(op.id), true)
+  net = 'ok'
+  await settle(b)
+  assert.equal((await named('Second thoughts')).length, 0)
+})
+
+test('a space typed at the end of a title stays, and holds on to nothing else', async () => {
+  const t = await q.createNode(user, 'Task', { name: 'Call', status: 'todo' })
+  const b = page()
+  b.add(edit(t.id, { title: 'Call ', notes: 'mine' }, false))
+  await pause()
+  const server = { ...EMPTY, todos: [{ ...TODO, id: t.id, title: 'Call', notes: 'from another device' }] }
+  b.loaded(b.loadBegins(), server)
+  const [seen] = applyOps(server, b.snapshot().ops).todos
+  assert.deepEqual([seen.title, seen.notes], ['Call ', 'from another device'])
+})

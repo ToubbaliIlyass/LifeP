@@ -36,9 +36,9 @@ export function TuckStatus({ onNavigate }: { onNavigate?: (view: string) => void
   const online = useOnline()
   const [slow, setSlow] = useState(false)
 
-  // The two poses that are needed exactly when the network is not: fetched now, while it is there.
+  // The poses that are needed exactly when the network is not: fetched now, while it is there.
   useEffect(() => {
-    for (const state of ['offline', 'error'] as const) for (const dark of [false, true]) void loadArt(state, dark)
+    for (const state of ['offline', 'error', 'looking', 'confirmed', 'curious'] as const) for (const dark of [false, true]) void loadArt(state, dark)
   }, [])
 
   // What the lists were just before a tick, for the word about it: events fire before the redraw.

@@ -312,9 +312,10 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     if (id === DRAFT_ID) { setDraft((d) => (d ? { ...d, ...full } : d)); return }
     const t = todosRef.current.find((x) => x.id === id)
     if (!t) return
-    const next = { ...t, ...full }
     // Not sent yet, or refused: the to-do is simply made as it now is.
     const making = outbox.making(id)
+    const first = making?.show[0]
+    const next = { ...(first?.k === 'addTodo' ? first.todo : t), ...full }
     if (making && Object.keys(full).every((k) => MADE_WITH.has(k))) { outbox.replace(making, makeTodo('repeats' in full ? { ...next, repeatDays: null } : next)); return }
     // Words outlive the to-do they were typed into: deleted elsewhere meanwhile, it is offered again as a new one.
     const again = 'title' in full || 'notes' in full || 'checklist' in full ? makeTodo({ ...next, id: localId() }) : undefined
@@ -554,7 +555,7 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
       const undo = wayBack(made)
       const rest = !open.length ? '' : how === 'complete' ? `, with ${count(open.length)}` : `. ${count(open.length)} moved to Inbox`
       record(`Completed “${name}”`, undo)
-      toastUndo(`${kind} completed`, `“${name}”${rest}.`, undo, 'acture-list')
+      toastUndo(`${kind} completed`, `“${name}”${rest}.`, undo, 'acture-list-done')
       then?.()
     }
     if (!open.length) { finish('complete'); return }
