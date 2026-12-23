@@ -506,7 +506,7 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
               </label>
             )}
           </div>
-          <p className="mt-2 text-[length:calc(12px*var(--ts))] text-muted-foreground">A to-do with a time reminds you when its time is up: 10:00 for 30 minutes reminds you at 10:30. For a reminder at the start, use its Remind menu.</p>
+          <p className="mt-2 text-[length:calc(12px*var(--ts))] max-md:text-[length:calc(16px*var(--ts))] text-muted-foreground">A to-do with a time reminds you when its time is up: 10:00 for 30 minutes reminds you at 10:30. For a reminder at the start, use its Remind menu.</p>
         </Section>
 
         <Section title="Sounds" icon={Volume2}>
