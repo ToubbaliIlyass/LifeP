@@ -179,16 +179,16 @@ const blank = (defaults: Partial<Todo>): Todo => ({
 const ASKED_KEY = 'acture-how-long-asked'
 
 export function TodosProvider({ children }: { children: React.ReactNode }) {
-  const { data: served, ops } = useOutbox()
+  const { data: served, ops, signedOut } = useOutbox()
   const data = useMemo(() => served && applyOps(served, ops), [served, ops])
   useEffect(startOutbox, [])
   const online = useOnline()
   const unsent = useMemo(() => {
     const m = new Map<number, 'waiting' | 'refused'>()
     // A change on its way is not worth a mark; one that has to wait is.
-    for (const o of ops) if (!o.acked && (o.refused || o.failed || !online)) m.set(o.on[0], o.refused ? 'refused' : 'waiting')
+    for (const o of ops) if (!o.acked && (o.refused || o.failed || !online || signedOut)) m.set(o.on[0], o.refused ? 'refused' : 'waiting')
     return m
-  }, [ops, online])
+  }, [ops, online, signedOut])
   const [draft, setDraft] = useState<Todo | null>(null)
   const { record } = useUndo()
   const [down, setDown] = useState(false)
