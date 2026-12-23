@@ -3,7 +3,8 @@
 import { LogbookArchive } from '@/components/todos/LogbookArchive'
 import { BTN_PRIMARY } from '@/components/ui/buttons'
 import { ListSkeleton } from '@/components/todos/ListSkeleton'
-import { toastError, toastNote } from '@/lib/toast'
+import { toastError, toastNote, toastUndo } from '@/lib/toast'
+import { useUndo } from '@/components/undo/UndoProvider'
 import { ContextMenu, MENU_ITEM as CONTEXT_ITEM } from '@/components/todos/Sidebar'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -13,7 +14,7 @@ import {
 import type { EventStatus } from '@/lib/event-status'
 import { parseWhen } from '@/lib/jump-start'
 import type { DayEvent, Todo, TodoList } from '@/lib/todos'
-import { UPCOMING_DAYS } from '@/lib/todos'
+import { timeDay, UPCOMING_DAYS } from '@/lib/todos'
 import {
   DAYS, MONTHS_LONG, STANDARD_VIEWS, byDay, byOrder, deadlineLabel, inDoneList, inInbox, isAnytime, isSomeday, isToday,
   canSkip, isUpcoming, parseDay, skipLabel, progress, relDate, repeatLabel, upcomingDay, type StandardView,
@@ -162,6 +163,7 @@ export function TodoView({
   const [pop, setPop] = useState<PopState | null>(null)
   const [hint, setHint] = useState<{ id: number; before: boolean } | null>(null)
   const [planning, setPlanning] = useState(false)
+  const { record } = useUndo()
   /** The heading a dragged to-do is over. */
   const [dropHeading, setDropHeading] = useState<string | null>(null)
   /** More than one to-do, chosen with ⌘- or shift-click, to act on together. */
@@ -302,14 +304,27 @@ export function TodoView({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tz: clockZone() }),
     }).catch(() => null)
-    const d = ((await res?.json().catch(() => null)) ?? null) as { scheduled?: number; unplaced?: unknown[] } | null
+    const d = ((await res?.json().catch(() => null)) ?? null) as { date?: string; scheduled?: number; unplaced?: unknown[]; added?: number[]; removed?: unknown[] } | null
     setPlanning(false)
     if (!res?.ok || !d) { toastError('Could not plan the day just now.'); return }
     const left = d.unplaced?.length ?? 0
-    toastNote(
-      d.scheduled ? `Gave ${d.scheduled} a time${left ? ` · ${left} had no room` : ''}.`
-        : left ? `No room left today for ${left}.` : 'Nothing left to place.',
-    )
+    if (d.scheduled) {
+      let undone = false
+      const undo = async () => {
+        if (undone) return
+        undone = true
+        const back = await fetch('/api/schedule/plan', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ date: d.date, added: d.added, removed: d.removed }),
+        }).catch(() => null)
+        if (!back?.ok) toastError('Could not undo the plan just now.')
+        notifyDataChanged()
+        reload()
+      }
+      record('Planned the day', undo)
+      toastUndo(`Gave ${d.scheduled} a time`, left ? `${left} had no room.` : 'They are on Today.', () => { void undo() })
+    } else toastNote(left ? `No room left today for ${left}.` : 'Nothing left to place.')
     notifyDataChanged()
     reload()
   }
@@ -396,7 +411,8 @@ export function TodoView({
     // A time belongs where the day is the frame — Today and Upcoming. In
     // Anytime or a project the star already says "today"; a bare 20:30 there
     // reads as a list sorted by the clock, which it is not.
-    if (t.time && !t.done && (ctx === 'today' || ctx === 'upcoming')) {
+    // Upcoming lists a to-do under its own day, so today's slot would read as that day's time.
+    if (t.time && !t.done && (ctx === 'today' || (ctx === 'upcoming' && !t.timeOn))) {
       m.push(
         <span key="time" title={t.timePlanned ? 'Where the plan put it — set a time to keep it there' : undefined} className={`${DATE_CHIP} ${t.timePlanned ? 'opacity-60' : 'text-foreground/80'}`}>
           {t.time}
@@ -1510,7 +1526,9 @@ export function TodoView({
       }
       return (
         <Pop rect={pop.rect} onClose={close}>
-          <PopHead>Time{t.when ? ` · ${relDate(t.when, today)}` : ' · Today'}</PopHead>
+          <PopHead>Time{timeDay(t) ? ` · ${relDate(timeDay(t)!, today)}` : ' · Today'}</PopHead>
+          {/* Said in words: a phone has no hover to explain the faint chip. */}
+          {t.time && t.timePlanned && <p className="px-2.5 pb-2 text-[length:calc(12.5px*var(--ts))] text-muted-foreground">Plan chose {t.time}. Pick a time to keep it.</p>}
           <div className="grid grid-cols-4 gap-1 px-1.5 pb-1.5">
             {[['Morning', '09:00'], ['Noon', '12:00'], ['Afternoon', '15:00'], ['Evening', '19:00']].map(([label, time]) => (
               <button key={time} onClick={() => at(time)} className={`${chip(t.time === time)} flex flex-col items-center leading-tight py-1.5`}>

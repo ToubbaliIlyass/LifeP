@@ -72,7 +72,7 @@ export const TIPS: Tip[] = [
   { id: 'reminder', title: 'A nudge at the right time', body: 'Set a reminder on a to-do or event, then turn notifications on in Settings.', action: { label: 'Open Settings', kind: 'go', to: 'settings' }, when: (c) => !real(c).some((t) => t.reminder || t.remindAt) },
   { id: 'reminder-end', title: 'Timed to-dos ask at the end', body: 'A to-do with a time reminds you when its time is up. For a nudge at the start, open Remind and pick “When it starts”.', when: (c) => real(c).some((t) => t.time && !t.reminder) },
   { id: 'attended', title: 'Mark events as gone to', body: 'On a day’s events, tick Went, or say it was cancelled. Your week stays honest.', when: (c) => c.events > 0 },
-  { id: 'plan', title: 'Let Tuck give things a time', body: 'The Plan button on Today gives everything left a time that fits around your events.' },
+  { id: 'plan', title: 'Let Tuck give things a time', body: 'Plan gives what is left on Today, and a few undated to-dos, a time around your events. Press it again when one slips past.' },
   { id: 'theme', title: 'Make it yours', body: 'Pick a theme in Settings, or choose any colour and the whole app follows.', action: { label: 'Open Settings', kind: 'go', to: 'settings' } },
   { id: 'profile', title: 'Tell Tuck your name', body: 'In Settings, Profile: your name, a line about you, and whether Tuck is gentle, direct or playful.', action: { label: 'Open Settings', kind: 'go', to: 'settings' } },
   { id: 'tuck-grows', title: 'Tuck grows with you', body: 'Every finished to-do helps Tuck grow from seed to sprout to bloom. Nothing is ever taken away.' },

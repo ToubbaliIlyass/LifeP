@@ -252,14 +252,19 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
   const patch = useCallback((id: number, changes: Partial<Todo>) => {
     // The same rule the server applies: a day and "someday" clear each other.
     const full: Partial<Todo> = { ...changes }
+    const cur = id === DRAFT_ID ? draftRef.current : todosRef.current.find((t) => t.id === id)
     if (changes.someday) { full.when = null; full.evening = false; full.time = null }
     // A time set by hand is a time agreed to; with no day yet, it is today's.
     if (typeof changes.time === 'string') {
       full.timePlanned = false
-      const cur = id === DRAFT_ID ? draftRef.current : todosRef.current.find((t) => t.id === id)
       if (!changes.when && !cur?.when) { full.when = todayStr(); full.someday = false }
     }
     else if (changes.when) full.someday = false
+    // Today's slot on an overdue or undated to-do (timeOn) does not survive a move, as on the server.
+    if (cur?.timeOn && typeof changes.time !== 'string' && (full.when !== undefined || changes.someday)) {
+      full.timeOn = undefined
+      if (changes.someday || full.when !== todayStr()) { full.time = null; full.timePlanned = false }
+    }
     // A heading is part of one project: moving out of the project drops it.
     if ('listId' in changes && !('headingId' in changes)) full.headingId = null
 

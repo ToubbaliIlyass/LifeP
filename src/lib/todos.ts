@@ -45,8 +45,12 @@ export interface Todo {
   evening: boolean
   someday: boolean
   deadline: string | null
-  /** HH:MM on its own day, when it has a place on the clock. */
+  /** HH:MM, when it has a place on the clock: today's, or else its own day's. */
   time: string | null
+  /** The day `time` is on, set only when that is not `when`: today's slot for an overdue or undated to-do. Read it through timeDay. */
+  timeOn?: string
+  /** When the slot holding `time` ends, so a planner's slot that has passed can be planned again. */
+  timeEnd?: string
   /** True when the planner chose that time and nobody has confirmed it. */
   timePlanned: boolean
   /** How long it takes, in minutes, when known. */
@@ -116,6 +120,9 @@ export interface TodoList {
   doneAt: string | null
   order: number
 }
+
+/** The day a to-do's `time` is on. Showing today's slot never changes the day the to-do is for. */
+export const timeDay = (t: Pick<Todo, 'when' | 'timeOn'>) => t.timeOn ?? t.when
 
 export interface DayEvent {
   id: number
@@ -292,14 +299,23 @@ export function buildTodos({
     const block = blockById.get(e.sourceId)
     if (block) blocksOf.set(e.targetId, [...(blocksOf.get(e.targetId) ?? []), block])
   }
-  const clockOn = (id: number, day: string | null): { time: string | null; planned: boolean } => {
-    let best: Node | null = null
-    for (const b of day ? blocksOf.get(id) ?? [] : []) {
-      if (!blockOccursOn(b, day!)) continue
-      if (!best || String(props(b).startTime) < String(props(best).startTime)) best = b
+  // A time the user set wins over the planner's, then the earlier one.
+  const rank = (b: Node) => `${firmnessOf(props(b)) === 'hard' ? 0 : 1}${String(props(b).startTime)}`
+  const slotOn = (blocks: Node[], day: string) => blocks.filter((b) => blockOccursOn(b, day)).sort((a, b) => rank(a).localeCompare(rank(b)))[0]
+  const clockOn = (id: number, day: string | null): Pick<Todo, 'time' | 'timePlanned' | 'timeOn' | 'timeEnd'> => {
+    const all = blocksOf.get(id) ?? []
+    // Today's slot, whatever day the to-do is for. A routine is left to its own day, or it would pull the to-do onto Today every time round.
+    let best = day === date ? undefined : slotOn(all.filter((b) => (props(b).frequency ?? 'once') === 'once'), date)
+    const today = !!best
+    if (!best && day) {
+      best = slotOn(all, day)
+      // Where the plan put it on a day now gone says nothing about today.
+      if (best && day < date && firmnessOf(props(best)) === 'tentative') best = undefined
     }
     const time = best ? str(props(best).startTime) : null
-    return { time, planned: !!best && firmnessOf(props(best)) === 'tentative' }
+    if (!best || !time) return { time: null, timePlanned: false }
+    const end = str(props(best).endTime)
+    return { time, timePlanned: firmnessOf(props(best)) === 'tentative', ...(today ? { timeOn: date } : {}), ...(end ? { timeEnd: end } : {}) }
   }
 
   const prayerTime = new Map((prayers ?? []).map((t) => [t.key, t.time]))
@@ -350,7 +366,7 @@ export function buildTodos({
       }
       const done = p.status === 'done'
       const recurrence = p.recurrence as { frequency?: unknown } | undefined
-      const clock = done || p.someday === true ? { time: null, planned: false } : clockOn(n.id, str(p.dueDate))
+      const clock = done || p.someday === true ? { time: null, timePlanned: false } : clockOn(n.id, str(p.dueDate))
       todos.push({
         id: n.id,
         type: 'Task',
@@ -360,8 +376,7 @@ export function buildTodos({
         evening: p.evening === true,
         someday: p.someday === true,
         deadline: str(p.deadline),
-        time: clock.time,
-        timePlanned: clock.planned,
+        ...clock,
         minutes: typeof p.estimatedMinutes === 'number' && p.estimatedMinutes > 0 ? p.estimatedMinutes : null,
         tags: tagsOf(p.tags),
         checklist: checklistOf(p.checklist),

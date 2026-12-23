@@ -435,7 +435,7 @@ export function buildTools(
     ...(direct ? {
       planDay: tool({
         description:
-          'Lay out a day on the calendar and write it: everything due that day (and overdue), and — if there is room — work due in the next few days, fitted around events, fixed commitments and the hours already gone. Replaces the day\'s earlier tentative plan; times the user agreed to are never moved. Call it after adding what the user said needs doing that day. Returns what was placed, in time order, and what did not fit with the reason.',
+          'Lay out a day on the calendar and write it: everything due that day (and overdue), and — if there is room — a few to-dos with no day, fitted around events, fixed commitments and the hours already gone. Replaces the day\'s earlier tentative plan; times the user agreed to are never moved. Call it after adding what the user said needs doing that day. Returns what was placed, in time order, and what did not fit with the reason.',
         inputSchema: z.object({
           date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD; defaults to today'),
         }),

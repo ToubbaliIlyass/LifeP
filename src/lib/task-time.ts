@@ -27,6 +27,9 @@ async function blocksFor(userId: number, taskId: number, day: string): Promise<N
   })
 }
 
+/** Whether the to-do has a slot of its own on `day`. */
+export const hasSlotOn = async (userId: number, taskId: number, day: string) => (await blocksFor(userId, taskId, day)).length > 0
+
 /** Gives the task a time on `day` (or takes it away, with `time: null`). */
 export async function setTaskTime(
   userId: number,
@@ -62,13 +65,20 @@ export async function setTaskTime(
  * The task moved to another day: its time goes with it. Moved off every day
  * (back to the Inbox, or Someday), a time it was given by hand is kept for
  * nothing, so it is cleared; the planner's own guesses are cleared too.
+ *
+ * `today` is the user's: a slot today belongs to where the to-do was, whatever
+ * day it was for (an overdue or undated one is planned today), so it goes along.
  */
-export async function moveTaskTime(userId: number, taskId: number, from: string, to: string | null): Promise<void> {
-  if (from === to) return
-  for (const b of await blocksFor(userId, taskId, from)) {
-    const p = b.properties as Record<string, unknown>
-    if (to && firmnessOf(p) === 'hard') await updateNode(userId, b.id, { ...p, date: to })
-    else await deleteNode(userId, b.id)
+export async function moveTaskTime(userId: number, taskId: number, from: string | null, to: string | null, today: string): Promise<void> {
+  // The same day again changes nothing; "no day" again (Clear, Someday) still empties today.
+  if (from === to && to !== null) return
+  for (const day of new Set([from, today])) {
+    if (!day || day === to) continue
+    for (const b of await blocksFor(userId, taskId, day)) {
+      const p = b.properties as Record<string, unknown>
+      if (to && firmnessOf(p) === 'hard') await updateNode(userId, b.id, { ...p, date: to })
+      else await deleteNode(userId, b.id)
+    }
   }
 }
 
