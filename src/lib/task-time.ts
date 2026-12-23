@@ -71,3 +71,21 @@ export async function moveTaskTime(userId: number, taskId: number, from: string,
     else await deleteNode(userId, b.id)
   }
 }
+
+/** The one-off blocks that hold this to-do and nothing else: they mean nothing without it. */
+export async function ownBlocks(userId: number, taskId: number): Promise<Node[]> {
+  const edges = await getEdges(userId, { type: 'scheduled-for' })
+  const ids = new Set(edges.filter((e) => e.targetId === taskId).map((e) => e.sourceId))
+  for (const e of edges) if (e.targetId !== taskId) ids.delete(e.sourceId)
+  if (!ids.size) return []
+  return (await getNodes(userId, { type: 'TimeBlock' })).filter((b) => {
+    const p = b.properties as Record<string, unknown>
+    return ids.has(b.id) && (p.frequency === undefined || p.frequency === 'once')
+  })
+}
+
+/** Deletes a to-do with the slots kept for it, which would otherwise hold their hours for nothing. */
+export async function deleteTask(userId: number, taskId: number): Promise<void> {
+  for (const b of await ownBlocks(userId, taskId)) await deleteNode(userId, b.id)
+  await deleteNode(userId, taskId)
+}
