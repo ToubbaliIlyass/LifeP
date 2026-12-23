@@ -4,7 +4,7 @@ import { Keyboard, Mic, X } from 'lucide-react'
 import { Tuck } from '@/components/ui/Tuck'
 import { startListening, startTyping } from '@/components/today/TodayAssistant'
 import { useTodos } from '@/components/todos/TodosProvider'
-import { localDateStr } from '@/lib/date'
+import { dayOf } from '@/lib/date'
 import { BTN_GHOST } from '@/components/ui/buttons'
 
 /** What the assistant asks; it is also what is shown while it listens. */
@@ -22,7 +22,7 @@ export function CheckIn({ date, onAway }: { date: string; onAway: () => void }) 
   const { todos } = useTodos()
 
   // What got done today, so the evening starts with the good part.
-  const doneToday = todos.filter((t) => t.done && t.doneAt && !t.prayerKey && localDateStr(new Date(t.doneAt)) === date).length
+  const doneToday = todos.filter((t) => t.done && t.doneAt && !t.prayerKey && dayOf(t.doneAt) === date).length
 
   const close = onAway
 

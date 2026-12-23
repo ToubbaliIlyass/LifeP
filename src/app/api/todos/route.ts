@@ -46,7 +46,7 @@ export async function GET(request: Request) {
   // A failed sweep must never cost anyone their lists, so it is only logged.
   if (settings.archiveSweepDay !== date) {
     try {
-      const ids = planArchive({ nodes, edges, today: date })
+      const ids = planArchive({ nodes, edges, today: date, zone })
       if (ids.length) {
         const at = new Date().toISOString()
         await markArchived(user.id, ids, at)

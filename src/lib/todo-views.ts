@@ -43,7 +43,7 @@ export function hiddenFromToday(t: Todo, lists: TodoList[]): boolean {
 export function isToday(t: Todo, today: string, lists: TodoList[] = []): boolean {
   if (hiddenFromToday(t, lists)) return false
   if (isPrayer(t)) return t.when === today
-  return !t.someday && ((!!t.when && t.when <= today) || (!!t.deadline && t.deadline <= today))
+  return !t.someday && ((!!t.when && t.when <= today) || (!!t.deadline && t.deadline <= today) || t.timeOn === today)
 }
 
 export const inInbox = (t: Todo) => isTask(t) && !t.listId && !t.when && !t.someday

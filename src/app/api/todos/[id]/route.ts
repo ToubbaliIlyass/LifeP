@@ -8,7 +8,7 @@ import { blockStartFor, forgetDone, recordDone, seriesOf } from '@/lib/availabil
 import { clockFor } from '@/lib/clock-server'
 import { recurrenceFor } from '@/lib/todos'
 import { setTaskStatus } from '@/lib/tasks'
-import { moveTaskTime, setTaskTime } from '@/lib/task-time'
+import { hasSlotOn, moveTaskTime, setTaskTime } from '@/lib/task-time'
 import { isAreaColor, isAreaIcon } from '@/lib/area-style'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -124,10 +124,16 @@ export async function PATCH(
   // The clock, after the day is settled: a moved day takes its time along.
   if (node.type === 'Task') {
     const dayNow = typeof props.dueDate === 'string' ? props.dueDate : null
-    if (dayBefore && dayBefore !== dayNow) await moveTaskTime(user.id, id, dayBefore, dayNow)
+    const moved = day(body.when) !== undefined || body.someday === true
+    if (moved) await moveTaskTime(user.id, id, dayBefore, dayNow, clock.date)
     const time = body.time === null ? null : typeof body.time === 'string' && /^\d{2}:\d{2}$/.test(body.time) ? body.time : undefined
-    if (dayNow && (time !== undefined || typeof body.minutes === 'number')) {
-      await setTaskTime(user.id, id, dayNow, { time, minutes: typeof body.minutes === 'number' ? body.minutes : (props.estimatedMinutes as number | undefined) ?? null })
+    // The time on screen may be today's slot on an overdue or undated to-do: that is the one edited. A time
+    // newly given to an overdue one is today's too, since on a day gone by it would never be seen or ring.
+    const onToday = !moved && dayNow !== clock.date
+      && ((!!time && !!dayNow && dayNow < clock.date) || await hasSlotOn(user.id, id, clock.date))
+    const on = onToday ? clock.date : dayNow
+    if (on && (time !== undefined || typeof body.minutes === 'number')) {
+      await setTaskTime(user.id, id, on, { time, minutes: typeof body.minutes === 'number' ? body.minutes : (props.estimatedMinutes as number | undefined) ?? null })
     }
   }
 
@@ -151,7 +157,7 @@ export async function PATCH(
       props.doneDates = withPrayerDone(props, clock.date, body.done)
       await updateNode(user.id, id, props)
     } else {
-      const change = await setTaskStatus(user.id, id, body.done ? 'done' : 'todo')
+      const change = await setTaskStatus(user.id, id, body.done ? 'done' : 'todo', clock.date)
       spawned = change?.spawned ?? null
       wasDone = change?.previous === 'done'
       if (!change) wasDone = body.done
@@ -165,7 +171,9 @@ export async function PATCH(
           ...tick,
           name: typeof props.name === 'string' ? props.name : `Task #${id}`,
           minute: clock.minutes,
-          plannedMinute: prayer ? null : await blockStartFor(user.id, id, typeof props.dueDate === 'string' ? props.dueDate : clock.date),
+          // Today's slot if it had one, else its own day's.
+          plannedMinute: prayer ? null : await blockStartFor(user.id, id, clock.date)
+            ?? (typeof props.dueDate === 'string' ? await blockStartFor(user.id, id, props.dueDate) : null),
         })
       } else {
         await forgetDone(user.id, tick)

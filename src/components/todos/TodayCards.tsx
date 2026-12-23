@@ -13,10 +13,10 @@ import { EMPTY_TIP_STATE, chooseTip, type TipState } from '@/lib/tips'
 import { safeGet, safeSet } from '@/lib/storage'
 import { awayKey, pickTodayCard } from '@/lib/today-card'
 import { dayFacts } from '@/lib/tuck/mood'
-import { wallNow } from '@/lib/wallclock'
+import { useWallNow } from '@/lib/useWallNow'
 import { byDay, inDoneList, isToday } from '@/lib/todo-views'
 import type { NowItem } from '@/lib/now-line'
-import type { Todo } from '@/lib/todos'
+import { timeDay, type Todo } from '@/lib/todos'
 
 /** Brings a thing on today's list to the middle of the screen, and tints its row for a moment. */
 function showInList({ kind, id }: NowItem) {
@@ -42,7 +42,7 @@ export function TodayCards({ date, timetable = false, shows = () => true }: {
   shows?: (t: Todo) => boolean
 }) {
   const { ready, todos, lists, events, date: listDate } = useTodos()
-  const [now, setNow] = useState(() => wallNow())
+  const now = useWallNow()
   // Put-away is remembered on this device, so it is read after mount, once
   // the server and the first client render agree.
   const [mounted, setMounted] = useState(false)
@@ -50,15 +50,6 @@ export function TodayCards({ date, timetable = false, shows = () => true }: {
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read after mount, so server and first client render agree
     setMounted(true)
-    // Looked at often, and when the app comes back to the screen, so the time shown is never
-    // a minute behind; drawn again only when the minute changes.
-    const tick = () => setNow((was) => {
-      const is = wallNow()
-      return Math.floor(is.getTime() / 60_000) === Math.floor(was.getTime() / 60_000) ? was : is
-    })
-    const id = setInterval(tick, 5_000)
-    document.addEventListener('visibilitychange', tick)
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick) }
   }, [])
 
   const away = (key: string) => safeGet('local', key) === '1'
@@ -99,7 +90,8 @@ export function TodayCards({ date, timetable = false, shows = () => true }: {
       {mounted && !card && !timetable && (
         <NowLine
           now={now.getHours() * 60 + now.getMinutes()}
-          todos={todos.filter((t) => shows(t) && !inDoneList(t, lists) && isToday(t, listDate, lists)).sort(byDay)}
+          // A time set for a later day (here by its deadline) is not a time today.
+          todos={todos.filter((t) => shows(t) && !inDoneList(t, lists) && isToday(t, listDate, lists) && !((timeDay(t) ?? '') > listDate)).sort(byDay)}
           events={events.filter((e) => e.date === listDate)}
           onTap={showInList}
           title="Show it in the list"

@@ -9,7 +9,7 @@ import { lengthChoices, lengthText } from '@/lib/how-long'
 import { useDataChanged } from '@/lib/dataSignal'
 import { useLiveSync } from '@/lib/useLiveSync'
 import { todayStr } from '@/lib/date'
-import { clockZone, wallNow } from '@/lib/wallclock'
+import { clockZone, instantNow, wallNow } from '@/lib/wallclock'
 import { dayFacts } from '@/lib/tuck/mood'
 import { relDate, skipPreview } from '@/lib/todo-views'
 import { safeGet, safeSet } from '@/lib/storage'
@@ -252,14 +252,24 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
   const patch = useCallback((id: number, changes: Partial<Todo>) => {
     // The same rule the server applies: a day and "someday" clear each other.
     const full: Partial<Todo> = { ...changes }
+    const cur = id === DRAFT_ID ? draftRef.current : todosRef.current.find((t) => t.id === id)
     if (changes.someday) { full.when = null; full.evening = false; full.time = null }
     // A time set by hand is a time agreed to; with no day yet, it is today's.
     if (typeof changes.time === 'string') {
       full.timePlanned = false
-      const cur = id === DRAFT_ID ? draftRef.current : todosRef.current.find((t) => t.id === id)
+      // As the server has it: a time newly given to an overdue to-do is today's.
+      if (!changes.when && cur?.when && cur.when < todayStr()) full.timeOn = todayStr()
       if (!changes.when && !cur?.when) { full.when = todayStr(); full.someday = false }
     }
     else if (changes.when) full.someday = false
+    // "No time" takes today's slot; a new time or length makes its old end wrong.
+    if (changes.time === null) full.timeOn = undefined
+    if ('time' in changes || 'minutes' in changes) full.timeEnd = undefined
+    // Today's slot on an overdue or undated to-do (timeOn) does not survive a move, as on the server.
+    if (cur?.timeOn && typeof changes.time !== 'string' && (full.when !== undefined || changes.someday)) {
+      full.timeOn = undefined
+      if (changes.someday || full.when !== todayStr()) { full.time = null; full.timePlanned = false }
+    }
     // A heading is part of one project: moving out of the project drops it.
     if ('listId' in changes && !('headingId' in changes)) full.headingId = null
 
@@ -293,7 +303,7 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     const set = (on: boolean) =>
       setData((d) => (d ? {
         ...d,
-        todos: d.todos.map((t) => (t.id === todo.id ? { ...t, done: on, doneAt: on ? new Date().toISOString() : null } : t)),
+        todos: d.todos.map((t) => (t.id === todo.id ? { ...t, done: on, doneAt: on ? instantNow().toISOString() : null } : t)),
       } : d))
     const send = (on: boolean) =>
       // The zone goes along: when it was ticked is learned from (src/lib/availability.ts).
@@ -480,13 +490,13 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
 
   const patchList = useCallback((id: number, changes: Partial<TodoList>) => {
     const full: Partial<TodoList> = { ...changes }
-    if (typeof changes.done === 'boolean') full.doneAt = changes.done ? new Date().toISOString() : null
+    if (typeof changes.done === 'boolean') full.doneAt = changes.done ? instantNow().toISOString() : null
     setData((d) => (d ? { ...d, lists: d.lists.map((l) => (l.id === id ? { ...l, ...full } : l)) } : d))
     write(id, changes)
   }, [write])
 
   const createList = useCallback(async (kind: ListKind, areaId: number | null) => {
-    const order = Date.now()
+    const order = instantNow().getTime()
     const res = await run(() => fetch('/api/todos', json('POST', { kind, title: '', areaId, order })))
     const { id } = ((await res?.json().catch(() => ({}))) ?? {}) as { id?: number }
     if (!id) return null

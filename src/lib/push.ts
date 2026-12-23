@@ -97,10 +97,25 @@ export async function enablePush(): Promise<PushResult> {
   } catch {
     return 'push-service'
   }
-  const res = await fetch('/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON(), label: await deviceLabel() }) }).catch(() => null)
-  if (!res?.ok) return 'server'
+  if (!(await tellServer(sub))) return 'server'
   safeSet('local', PUSH_KEY, '1')
   return 'ok'
+}
+
+async function tellServer(sub: PushSubscription): Promise<boolean> {
+  const res = await fetch('/api/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ subscription: sub.toJSON(), label: await deviceLabel() }) }).catch(() => null)
+  return !!res?.ok
+}
+
+/**
+ * On load: a device whose reminders are on here tells the server again, which
+ * keeps it only if it had lost it. "Start over" deletes the server's record
+ * and not the browser's, and Settings then said on while nothing arrived.
+ */
+export async function keepPushRegistered(): Promise<void> {
+  if (!pushIsOn() || (await pushState()) !== 'on') return
+  const sub = await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()
+  if (sub) await tellServer(sub)
 }
 
 /** Turns push off here, on both sides. */

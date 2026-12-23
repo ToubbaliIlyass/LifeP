@@ -27,6 +27,9 @@ async function blocksFor(userId: number, taskId: number, day: string): Promise<N
   })
 }
 
+/** Whether the to-do has a slot of its own on `day`. */
+export const hasSlotOn = async (userId: number, taskId: number, day: string) => (await blocksFor(userId, taskId, day)).length > 0
+
 /** Gives the task a time on `day` (or takes it away, with `time: null`). */
 export async function setTaskTime(
   userId: number,
@@ -62,12 +65,38 @@ export async function setTaskTime(
  * The task moved to another day: its time goes with it. Moved off every day
  * (back to the Inbox, or Someday), a time it was given by hand is kept for
  * nothing, so it is cleared; the planner's own guesses are cleared too.
+ *
+ * `today` is the user's: a slot today belongs to where the to-do was, whatever
+ * day it was for (an overdue or undated one is planned today), so it goes along.
  */
-export async function moveTaskTime(userId: number, taskId: number, from: string, to: string | null): Promise<void> {
-  if (from === to) return
-  for (const b of await blocksFor(userId, taskId, from)) {
+export async function moveTaskTime(userId: number, taskId: number, from: string | null, to: string | null, today: string): Promise<void> {
+  // The same day again changes nothing; "no day" again (Clear, Someday) still empties today.
+  if (from === to && to !== null) return
+  // Today's first: it is the time on screen.
+  const days = [...new Set([today, from])].filter((d): d is string => !!d)
+  const blocks = (await Promise.all(days.map((d) => blocksFor(userId, taskId, d)))).flat()
+  const propsOf = (b: Node) => b.properties as Record<string, unknown>
+  // One time goes with it, the user's own; two on a day would be a plan contradicting itself.
+  const keep = to ? blocks.find((b) => firmnessOf(propsOf(b)) === 'hard') : undefined
+  if (keep && propsOf(keep).date !== to) await updateNode(userId, keep.id, { ...propsOf(keep), date: to })
+  // With nothing of theirs to carry, what is already on the new day stays.
+  for (const b of blocks) if (b.id !== keep?.id && (keep || propsOf(b).date !== to)) await deleteNode(userId, b.id)
+}
+
+/** The one-off blocks that hold this to-do and nothing else: they mean nothing without it. */
+export async function ownBlocks(userId: number, taskId: number): Promise<Node[]> {
+  const edges = await getEdges(userId, { type: 'scheduled-for' })
+  const ids = new Set(edges.filter((e) => e.targetId === taskId).map((e) => e.sourceId))
+  for (const e of edges) if (e.targetId !== taskId) ids.delete(e.sourceId)
+  if (!ids.size) return []
+  return (await getNodes(userId, { type: 'TimeBlock' })).filter((b) => {
     const p = b.properties as Record<string, unknown>
-    if (to && firmnessOf(p) === 'hard') await updateNode(userId, b.id, { ...p, date: to })
-    else await deleteNode(userId, b.id)
-  }
+    return ids.has(b.id) && (p.frequency === undefined || p.frequency === 'once')
+  })
+}
+
+/** Deletes a to-do with the slots kept for it, which would otherwise hold their hours for nothing. */
+export async function deleteTask(userId: number, taskId: number): Promise<void> {
+  for (const b of await ownBlocks(userId, taskId)) await deleteNode(userId, b.id)
+  await deleteNode(userId, taskId)
 }

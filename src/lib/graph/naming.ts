@@ -31,6 +31,15 @@ export function identityOf(properties: Record<string, unknown>): string | null {
   return null
 }
 
+/**
+ * Whether a node about to be made is one already there. An event is a thing at
+ * a time: "Dentist" on the 30th is not the "Dentist" of last week.
+ */
+export function sameThing(type: string, existing: Record<string, unknown>, next: Record<string, unknown>): boolean {
+  if (existing.name !== next.name) return false
+  return type !== 'Event' || (existing.date === next.date && existing.time === next.time)
+}
+
 /** Whether a node of this type is unusable without something to call it. */
 export function needsIdentity(type: string): boolean {
   return !NAMELESS_TYPES.has(type)

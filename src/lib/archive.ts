@@ -1,5 +1,6 @@
 import type { Edge, Node } from '@/lib/db/schema'
 import { addDays } from '@/lib/date'
+import { dayIn } from '@/lib/zone-offset'
 import { containerOf } from '@/lib/todos'
 import { prayerKeyOf } from '@/lib/prayers'
 
@@ -29,9 +30,9 @@ const isDone = (n: Node) => {
   return n.type === 'Project' ? s === 'completed' || s === 'done' : n.type === 'Task' && s === 'done'
 }
 
-/** The day it was finished, as stored (UTC), falling back to when it was last touched. */
-export function finishedDay(n: Node): string {
-  return (str(props(n).completedAt) ?? n.updatedAt).slice(0, 10)
+/** The user's day it was finished on (UTC with no zone known), falling back to when it was last touched. */
+export function finishedDay(n: Node, zone?: string | null): string {
+  return dayIn(str(props(n).completedAt) ?? n.updatedAt, zone)
 }
 
 /**
@@ -42,14 +43,14 @@ export function finishedDay(n: Node): string {
  * that is finished and old too. Prayers never are (they repeat for good), and
  * neither is anything already archived or put back by hand.
  */
-export function planArchive({ nodes, edges, today }: { nodes: Node[]; edges: Edge[]; today: string }): number[] {
+export function planArchive({ nodes, edges, today, zone }: { nodes: Node[]; edges: Edge[]; today: string; zone?: string | null }): number[] {
   const cutoff = archiveCutoff(today)
   const kindById = new Map<number, 'area' | 'project'>()
   for (const n of nodes) {
     if (n.type === 'Goal') kindById.set(n.id, 'area')
     else if (n.type === 'Project') kindById.set(n.id, 'project')
   }
-  const eligible = (n: Node) => isDone(n) && !isArchived(n) && props(n).archiveKeep !== true && finishedDay(n) < cutoff
+  const eligible = (n: Node) => isDone(n) && !isArchived(n) && props(n).archiveKeep !== true && finishedDay(n, zone) < cutoff
 
   const projects = new Set(nodes.filter((n) => n.type === 'Project' && eligible(n)).map((n) => n.id))
   const ids = [...projects]
@@ -66,4 +67,4 @@ export function planArchive({ nodes, edges, today }: { nodes: Node[]; edges: Edg
 /** Archived to-dos and projects, for the count beside the Archive. */
 export const archivedOf = (nodes: Node[]) => nodes.filter((n) => (n.type === 'Task' || n.type === 'Project') && isArchived(n))
 
-export const monthOf = (n: Node) => finishedDay(n).slice(0, 7)
+export const monthOf = (n: Node, zone?: string | null) => finishedDay(n, zone).slice(0, 7)

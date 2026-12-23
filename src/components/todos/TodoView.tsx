@@ -3,7 +3,8 @@
 import { LogbookArchive } from '@/components/todos/LogbookArchive'
 import { BTN_PRIMARY } from '@/components/ui/buttons'
 import { ListSkeleton } from '@/components/todos/ListSkeleton'
-import { toastError, toastNote } from '@/lib/toast'
+import { toastError, toastNote, toastUndo } from '@/lib/toast'
+import { useUndo } from '@/components/undo/UndoProvider'
 import { ContextMenu, MENU_ITEM as CONTEXT_ITEM } from '@/components/todos/Sidebar'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -13,12 +14,12 @@ import {
 import type { EventStatus } from '@/lib/event-status'
 import { parseWhen } from '@/lib/jump-start'
 import type { DayEvent, Todo, TodoList } from '@/lib/todos'
-import { UPCOMING_DAYS } from '@/lib/todos'
+import { timeDay, UPCOMING_DAYS } from '@/lib/todos'
 import {
   DAYS, MONTHS_LONG, STANDARD_VIEWS, byDay, byOrder, deadlineLabel, inDoneList, inInbox, isAnytime, isSomeday, isToday,
   canSkip, isUpcoming, parseDay, skipLabel, progress, relDate, repeatLabel, upcomingDay, type StandardView,
 } from '@/lib/todo-views'
-import { addDays } from '@/lib/date'
+import { addDays, dayOf } from '@/lib/date'
 import { clockZone } from '@/lib/wallclock'
 import { notifyDataChanged } from '@/lib/dataSignal'
 import { Tuck } from '@/components/ui/Tuck'
@@ -26,7 +27,7 @@ import type { TuckState } from '@/lib/tuck/states'
 import { DRAFT_ID, useTodos } from './TodosProvider'
 import { AutoTextarea, TodoEditor, reminderLabel, type PopKind } from './TodoEditor'
 import { askForNotifications } from '@/lib/notify'
-import { lead as leadTime } from '@/lib/reminders'
+import { endOf, lead as leadTime } from '@/lib/reminders'
 import { wallNow } from '@/lib/wallclock'
 import { EventEditor } from './EventEditor'
 import { DayTimetable } from './DayTimetable'
@@ -162,6 +163,7 @@ export function TodoView({
   const [pop, setPop] = useState<PopState | null>(null)
   const [hint, setHint] = useState<{ id: number; before: boolean } | null>(null)
   const [planning, setPlanning] = useState(false)
+  const { record } = useUndo()
   /** The heading a dragged to-do is over. */
   const [dropHeading, setDropHeading] = useState<string | null>(null)
   /** More than one to-do, chosen with ⌘- or shift-click, to act on together. */
@@ -302,14 +304,27 @@ export function TodoView({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tz: clockZone() }),
     }).catch(() => null)
-    const d = ((await res?.json().catch(() => null)) ?? null) as { scheduled?: number; unplaced?: unknown[] } | null
+    const d = ((await res?.json().catch(() => null)) ?? null) as { date?: string; scheduled?: number; unplaced?: unknown[]; added?: number[]; removed?: unknown[] } | null
     setPlanning(false)
     if (!res?.ok || !d) { toastError('Could not plan the day just now.'); return }
     const left = d.unplaced?.length ?? 0
-    toastNote(
-      d.scheduled ? `Gave ${d.scheduled} a time${left ? ` · ${left} had no room` : ''}.`
-        : left ? `No room left today for ${left}.` : 'Nothing left to place.',
-    )
+    if (d.scheduled) {
+      let undone = false
+      const undo = async () => {
+        if (undone) return
+        undone = true
+        const back = await fetch('/api/schedule/plan', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ date: d.date, added: d.added, removed: d.removed }),
+        }).catch(() => null)
+        if (!back?.ok) toastError('Could not undo the plan just now.')
+        notifyDataChanged()
+        reload()
+      }
+      record('Planned the day', undo)
+      toastUndo(`Gave ${d.scheduled} a time`, left ? `${left} had no room.` : 'They are on Today.', () => { void undo() })
+    } else toastNote(left ? `No room left today for ${left}.` : 'Nothing left to place.')
     notifyDataChanged()
     reload()
   }
@@ -396,7 +411,8 @@ export function TodoView({
     // A time belongs where the day is the frame — Today and Upcoming. In
     // Anytime or a project the star already says "today"; a bare 20:30 there
     // reads as a list sorted by the clock, which it is not.
-    if (t.time && !t.done && (ctx === 'today' || ctx === 'upcoming')) {
+    // Upcoming lists a to-do under its own day, so today's slot would read as that day's time.
+    if (t.time && !t.done && (ctx === 'today' || (ctx === 'upcoming' && !t.timeOn))) {
       m.push(
         <span key="time" title={t.timePlanned ? 'Where the plan put it — set a time to keep it there' : undefined} className={`${DATE_CHIP} ${t.timePlanned ? 'opacity-60' : 'text-foreground/80'}`}>
           {t.time}
@@ -938,7 +954,13 @@ export function TodoView({
       const d = parseDay(today)
       const todayEvents = events.filter((e) => e.date === today && !e.status)
       const settled = events.filter((e) => e.date === today && !!e.status)
-      const canPlan = all.some((t) => !t.done && !t.prayerKey && !t.time)
+      // Asked at the click, so a page left open knows a slot has since passed.
+      const plan = () => {
+        const n = wallNow()
+        const hhmm = `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`
+        if (all.some((t) => !t.done && !t.prayerKey && (!t.time || (t.timePlanned && !!t.timeEnd && t.timeEnd <= hhmm)))) planDay()
+        else toastNote('Everything left already has a time.')
+      }
       return (
         <>
           {standardHead(
@@ -960,7 +982,7 @@ export function TodoView({
                 ))}
               </div>
               {/* Always there, so it can be found: with nothing left without a time it says so rather than vanishing. */}
-              <button onClick={canPlan ? planDay : () => toastNote('Everything left already has a time.')} disabled={planning} title="Plan my day: give everything left a time" aria-label="Plan my day" className="inline-flex h-9 max-md:h-11 shrink-0 items-center gap-1.5 rounded-md px-2 max-md:px-3 text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-50">
+              <button onClick={plan} disabled={planning} title="Plan my day: give everything left a time" aria-label="Plan my day" className="inline-flex h-9 max-md:h-11 shrink-0 items-center gap-1.5 rounded-md px-2 max-md:px-3 text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(15px*var(--ts))] font-medium text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground disabled:opacity-50">
                 {planning ? <Loader2 className="w-[17px] h-[17px] animate-spin" /> : <Sparkles className="w-[17px] h-[17px]" />}Plan
               </button>
               {addButton()}
@@ -1088,10 +1110,8 @@ export function TodoView({
       ].sort((a, b) => b.at.localeCompare(a.at))
       const days = new Map<string, typeof items>()
       for (const it of items) {
-        const at = it.at ? new Date(it.at) : null
-        const key = at && !Number.isNaN(at.getTime())
-          ? `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`
-          : today
+        const on = it.at ? dayOf(it.at) : ''
+        const key = /^\d{4}-\d{2}-\d{2}$/.test(on) ? on : today
         days.set(key, [...(days.get(key) ?? []), it])
       }
       // Days older than a month are put away, under one line that opens them.
@@ -1512,7 +1532,9 @@ export function TodoView({
       }
       return (
         <Pop rect={pop.rect} onClose={close}>
-          <PopHead>Time{t.when ? ` · ${relDate(t.when, today)}` : ' · Today'}</PopHead>
+          <PopHead>Time{timeDay(t) ? ` · ${relDate(timeDay(t)!, today)}` : ' · Today'}</PopHead>
+          {/* Said in words: a phone has no hover to explain the faint chip. */}
+          {t.time && t.timePlanned && <p className="px-2.5 pb-2 text-[length:calc(12.5px*var(--ts))] text-muted-foreground">Plan chose {t.time}. Pick a time to keep it.</p>}
           <div className="grid grid-cols-4 gap-1 px-1.5 pb-1.5">
             {[['Morning', '09:00'], ['Noon', '12:00'], ['Afternoon', '15:00'], ['Evening', '19:00']].map(([label, time]) => (
               <button key={time} onClick={() => at(time)} className={`${chip(t.time === time)} flex flex-col items-center leading-tight py-1.5`}>
@@ -1583,9 +1605,10 @@ export function TodoView({
           <PopHead>Remind me{t.time ? ` · it’s at ${t.time}` : ''}</PopHead>
           {t.time ? (
             <>
-              {t.type === 'Task' && !t.noAutoRemind
-                ? <p className={`${MENU} text-muted-foreground`}><Bell className="w-[18px] h-[18px]" /><span className="flex-1">At {t.time} · automatic</span><Check className="w-4 h-4" /></p>
-                : toggle(`At ${t.time}`, t.reminder === t.time, { reminder: t.reminder === t.time ? null : t.time })}
+              {t.type === 'Task' && !t.noAutoRemind && (
+                <p className={`${MENU} text-muted-foreground`}><Bell className="w-[18px] h-[18px]" /><span className="flex-1">When it ends, {endOf(day, t).slice(11)} · automatic</span><Check className="w-4 h-4" /></p>
+              )}
+              {toggle(`When it starts, ${t.time}`, t.reminder === t.time, { reminder: t.reminder === t.time ? null : t.time })}
               {[10, 30, 60, 1440].map((m) => toggle(`${leadTime(m)} before`, leads.includes(m), { remindBefore: leads.includes(m) ? leads.filter((x) => x !== m) : [...leads, m] }, Clock))}
             </>
           ) : (

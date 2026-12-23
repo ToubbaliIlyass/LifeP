@@ -23,7 +23,7 @@ export async function skipTask(
   const result = opts.undo ? unskipOccurrence(props, opts.date ?? '') : skipOccurrence(props, opts.today, opts.date)
   if (!result.ok) return result
   await updateNode(userId, taskId, result.props)
-  if (opts.undo) await moveTaskTime(userId, taskId, result.to, result.from)
-  else await moveTaskTime(userId, taskId, result.from, result.to)
+  if (opts.undo) await moveTaskTime(userId, taskId, result.to, result.from, opts.today)
+  else await moveTaskTime(userId, taskId, result.from, result.to, opts.today)
   return { ok: true, from: result.from, to: result.to }
 }

@@ -23,7 +23,7 @@
  *
  * Pure and table-tested (reminders.test.ts).
  */
-import type { DayEvent, Todo, TodoList, TodosPayload } from './todos'
+import { timeDay, type DayEvent, type Todo, type TodoList, type TodosPayload } from './todos'
 import { isToday } from './todo-views'
 import { DEFAULT_MINUTES } from './timetable'
 
@@ -83,19 +83,25 @@ export function lead(minutes: number): string {
   return [h && plural(h, 'hour'), m && plural(m, 'minute')].filter(Boolean).join(' ')
 }
 
+/** When a to-do with a time reminds by itself: at the end of its block on the timetable. */
+export const endOf = (when: string, t: Pick<Todo, 'time' | 'minutes'>) => shift(`${when}T${t.time}`, t.minutes && t.minutes > 0 ? t.minutes : DEFAULT_MINUTES)
+
 function forTodo(t: Todo, prefs?: ReminderPrefs): Reminder[] {
   if (t.done || t.prayerKey) return []
   const out: Reminder[] = []
   const add = (at: string, body: string, auto?: boolean) => out.push({ key: `todo:${t.id}:${at}`, id: t.id, kind: 'todo', title: t.title || 'To-do', at, body, itemType: t.type, ...(auto ? { auto } : {}) })
-  const timed = t.when && t.time ? `${t.when}T${t.time}` : null
-  if (t.when && t.reminder) add(`${t.when}T${t.reminder}`, t.time && t.time !== t.reminder ? `Reminder · it’s at ${t.time}` : `Reminder · ${t.reminder}`)
+  const on = timeDay(t)
+  const timed = on && t.time ? `${on}T${t.time}` : null
+  // "At its time" follows the time to today; any other reminder stays on the to-do's own day.
+  const day = t.reminder === t.time ? on : t.when
+  if (day && t.reminder) add(`${day}T${t.reminder}`, t.time && t.time !== t.reminder ? `Reminder · it’s at ${t.time}` : `Reminder · ${t.reminder}`)
   if (timed) for (const m of t.remindBefore ?? []) add(shift(timed, -m), `In ${lead(m)} · ${t.time}`)
   if (t.remindAt) add(t.remindAt, `Reminder · ${t.remindAt.slice(11)}`)
   if (t.snoozedUntil) add(t.snoozedUntil, 'Snoozed reminder')
   if (prefs && t.type === 'Task' && !t.noAutoRemind) {
     // One with a time asks once it is over — when "Done" can be true — at the end of its block on the timetable.
     if (timed) {
-      const end = shift(timed, t.minutes && t.minutes > 0 ? t.minutes : DEFAULT_MINUTES)
+      const end = endOf(on!, t)
       add(end, `Ended · ${t.time}–${end.slice(11)}`, true)
     }
     else if (t.when && prefs.doDateAt) add(`${t.when}T${prefs.doDateAt}`, 'On today’s list', true)

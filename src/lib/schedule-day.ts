@@ -1,5 +1,9 @@
 import { getNodes, getEdges, createNode, createEdge, deleteNode } from '@/lib/graph/queries'
-import { eventOccursOn, addDays } from '@/lib/date'
+import { inTransaction } from '@/lib/db'
+import { eventOccursOn } from '@/lib/date'
+import { buildTodos, TODO_TYPES } from '@/lib/todos'
+import { hiddenFromToday, inDoneList } from '@/lib/todo-views'
+import { hasSlotOn } from '@/lib/task-time'
 import { statusOn } from '@/lib/event-status'
 import { clockIn, type UserClock } from '@/lib/clock'
 import {
@@ -14,7 +18,7 @@ import {
   DEFAULT_DAY,
   type SchedulableTask,
 } from '@/lib/schedule'
-import { blockOccursOn, firmnessOf, isDone } from '@/lib/sessions'
+import { blockOccursOn, firmnessOf, isDone, tasksByBlock } from '@/lib/sessions'
 import { loadAvailability, seriesOf } from '@/lib/availability'
 import { readSettings } from '@/lib/settings'
 import { workTypes } from '@/lib/modules'
@@ -25,8 +29,6 @@ import { prayerKeyOf, prayerTimesFor, PRAYER_MINUTES } from '@/lib/prayers'
  * it. Shared by the suggestion endpoint and the apply endpoint so the plan a
  * user approves is the plan that gets written.
  */
-/** How far ahead a free slot may be spent on work that is not due yet. */
-const LOOKAHEAD_DAYS = 3
 /**
  * Undated tasks offered to one day's spare time, at most. A task with no due
  * date used to be planned never — it sat in a list nobody opened — but the
@@ -59,7 +61,15 @@ export async function planDay(
 ): Promise<PlanResult> {
   const clock = options.clock ?? clockIn()
   const ignored = options.ignoreBlockIds ?? new Set<number>()
-  const tasks = (await getNodes(userId, { type: 'Task' })).filter((n) => !prayerKeyOf(n.properties as Record<string, unknown>))
+  const everything = await getNodes(userId, { types: TODO_TYPES })
+  // Only what the screen would show on Today: a slot for something in a finished or hidden list is one nobody sees.
+  const screen = buildTodos({ date, nodes: everything, edges: await getEdges(userId) })
+  const unseen = new Set(screen.todos.filter((t) => inDoneList(t, screen.lists) || hiddenFromToday(t, screen.lists)).map((t) => t.id))
+  // An overdue one still showing a time the user set keeps it: a slot of the planner's would take its place on screen.
+  // Only when planning today: seen from tomorrow, today's own times would pass for overdue ones.
+  const theirs = date !== clock.date ? [] : screen.todos.filter((t) => !unseen.has(t.id) && !t.prayerKey && t.time && !t.timePlanned && !t.timeOn && t.when && t.when < date)
+  for (const t of theirs) unseen.add(t.id)
+  const tasks = everything.filter((n) => n.type === 'Task' && !prayerKeyOf(n.properties as Record<string, unknown>) && !unseen.has(n.id))
   const settings = await readSettings(userId)
   const dow = new Date(date + 'T00:00:00').getDay()
   // What has been learned and told about when this person can do things.
@@ -91,7 +101,6 @@ export async function planDay(
       .map((e) => e.targetId),
   )
 
-  const aheadUntil = addDays(date, LOOKAHEAD_DAYS)
   const taskRows = tasks
     .map((t) => {
       const p = t.properties as Record<string, unknown>
@@ -107,6 +116,7 @@ export async function planDay(
             : `Task #${t.id}`,
         status: typeof p.status === 'string' ? p.status : 'todo',
         dueDate: typeof p.dueDate === 'string' ? p.dueDate : null,
+        deadline: typeof p.deadline === 'string' ? p.deadline : null,
         priority: typeof p.priority === 'string' ? p.priority : 'medium',
         minutes:
           typeof p.estimatedMinutes === 'number' && p.estimatedMinutes > 0
@@ -116,15 +126,12 @@ export async function planDay(
     })
     // Done, or parked for someday on purpose: neither is the planner's to place.
     .filter((t) => t.status !== 'done' && t.props.someday !== true)
-  const undated = taskRows.filter((t) => t.dueDate === null)
+  // On Today for this day already: it is for then or earlier, or it has to be done by then.
+  const due = (t: (typeof taskRows)[number]) => (t.dueDate !== null && t.dueDate <= date) || (t.deadline !== null && t.deadline <= date)
+  const undated = taskRows.filter((t) => t.dueDate === null && !due(t))
   const candidates: SchedulableTask[] = taskRows
-    /*
-     * Due by this day or already late — and, as filler, the next few days'.
-     * Those only take what room is left once everything due is placed (they
-     * sort after it), so they can never bury what matters now; but a free
-     * afternoon used to go unused while Thursday's essay waited for Thursday.
-     */
-    .filter((t) => t.dueDate !== null && t.dueDate <= aheadUntil)
+    // Due by this day or already late. A later day's to-do stays on the day it was given.
+    .filter(due)
     .filter((t) => !alreadyScheduled.has(t.id))
     // And a few with no date at all, most important and oldest first — they
     // too only ever get what room is left.
@@ -134,17 +141,20 @@ export async function planDay(
         .sort((a, b) => (PRIORITY_ORDER[a.priority] ?? 1) - (PRIORITY_ORDER[b.priority] ?? 1) || a.createdAt.localeCompare(b.createdAt))
         .slice(0, UNDATED_PER_DAY),
     )
-    .map(({ id, series, repeating, name, dueDate, priority, minutes }) => ({
+    .map((t) => {
+      const { id, series, repeating, name, dueDate, priority, minutes } = t
+      const optional = !due(t)
+      return {
       id, name, dueDate, priority, minutes, kind: 'task' as const,
-      optional: dueDate === null || dueDate > date,
+      optional,
       // A one-off task has no history of its own to learn from, so only a
       // stated preference ("I study in the mornings") can pin it. A repeating
       // one does — every time round is one series — and follows its usual time.
-      // Work pulled forward from a later day has no claim on a usual slot
-      // ahead of what is due today.
-      preferredStart: dueDate === null || dueDate > date ? null
+      // Filler has no claim on a usual slot ahead of what is due today.
+      preferredStart: optional ? null
         : repeating || availability.rules.some((r) => r.kind === 'prefer') ? availability.usualStart(series, name, dow) : null,
-    }))
+      }
+    })
 
   /*
    * Work owned by the enabled modules — an assignment due Thursday, a piece
@@ -205,7 +215,12 @@ export async function planDay(
   const isFiller = (c: SchedulableTask) => c.optional === true
 
   const busy: BusyInterval[] = []
+  // What is already ticked holds no more hours, though its slot is kept as a record of the day.
+  const byId = new Map(everything.map((n) => [n.id, n]))
+  const targets = tasksByBlock(scheduledForEdges)
   for (const block of timeBlocks) {
+    const inIt = targets.get(block.id) ?? []
+    if (inIt.length && inIt.every((id) => { const n = byId.get(id); return !!n && isDone(n, date) })) continue
     const p = block.properties as Record<string, unknown>
     // Asked, not compared. A routine occurs on many days while carrying one
     // date of its own, so a date comparison left every morning after the
@@ -237,6 +252,7 @@ export async function planDay(
   // Time the user said they are not available (work, class, commute) is as
   // off-limits as an appointment.
   busy.push(...availability.unavailable(date))
+  busy.push(...theirs.map((t) => ({ start: toMinutes(t.time!), end: toMinutes(t.time!) + (t.minutes ?? DEFAULT_TASK_MINUTES) })))
   // And anything from a module that happens at a fixed time today.
   busy.push(...fixedModuleTimes)
   // And prayer, when it is on: the Now queue lists the five as things to do,
@@ -297,7 +313,14 @@ export interface ReplanResult {
   cleared: number
   placements: Placement[]
   unplaced: Unplaced[]
+  /** How many to-dos got a time: what the screen can show. */
+  scheduled: number
+  /** The slots this run made, and the ones it took away: all that Undo needs (undoPlan). */
+  added: number[]
+  removed: Slot[]
 }
+
+export interface Slot { startTime: string; endTime: string; taskIds: number[] }
 
 /**
  * "Plan my day", written: the day's tentative layout replaced by a fresh one.
@@ -344,6 +367,8 @@ export async function replanDay(
 
   const startedFloor = date === clock.date ? clock.minutes : -1
   const replaced = new Set<number>()
+  // Over without being done: free to plan again, but kept unless its to-do does get a new time.
+  const missed = new Set<number>()
   for (const [blockId, targets] of contents) {
     const p = blockById.get(blockId)!.properties as Record<string, unknown>
     if (p.date !== date) continue
@@ -351,30 +376,65 @@ export async function replanDay(
     // A routine reaches far beyond this one day; clearing it here would wipe
     // every other occurrence with it.
     if (typeof p.frequency === 'string' && p.frequency !== 'once') continue
-    if (typeof p.startTime === 'string' && toMinutes(p.startTime) < startedFloor) continue
+    const started = typeof p.startTime === 'string' && toMinutes(p.startTime) <= startedFloor
+    // In progress: left where it is.
+    if (started && !(typeof p.endTime === 'string' && toMinutes(p.endTime) <= startedFloor)) continue
     // Something already ticked off is a record of the day, not a plan for it.
     const done = targets.every((id) => {
       const node = byId.get(id)
       return node ? isDone(node, date) : false
     })
     if (targets.length > 0 && done) continue
-    replaced.add(blockId)
+    if (started) missed.add(blockId)
+    else replaced.add(blockId)
   }
 
-  const { placements, unplaced } = await planDay(userId, date, hours, { clock, ignoreBlockIds: replaced, notBefore })
+  const { placements, unplaced } = await planDay(userId, date, hours, { clock, ignoreBlockIds: new Set([...replaced, ...missed]), notBefore })
+  const placed = new Set(placements.map((p) => p.taskId))
+  for (const id of missed) if (contents.get(id)!.some((t) => placed.has(t))) replaced.add(id)
 
-  // The edge goes with the block, so the item returns to the unplanned rail.
-  for (const id of replaced) await deleteNode(userId, id)
-  for (const p of placements) {
-    const block = await createNode(userId, 'TimeBlock', {
-      date,
-      startTime: p.startTime,
-      endTime: p.endTime,
-      autoScheduled: true,
-      firmness: 'tentative',
-    })
-    await createEdge(userId, block.id, p.taskId, 'scheduled-for', {})
-  }
+  const removed: Slot[] = [...replaced].map((id) => {
+    const p = blockById.get(id)!.properties as Record<string, unknown>
+    return { startTime: String(p.startTime), endTime: String(p.endTime), taskIds: contents.get(id)! }
+  })
+  const added = await inTransaction(async () => {
+    // The edge goes with the block, so the item returns to the unplanned rail.
+    for (const id of replaced) await deleteNode(userId, id)
+    const made: number[] = []
+    for (const p of placements) made.push(await placeSlot(userId, date, p, [p.taskId]))
+    return made
+  })
 
-  return { date, cleared: replaced.size, placements, unplaced }
+  const scheduled = placements.filter((p) => byId.get(p.taskId)?.type === 'Task').length
+  return { date, cleared: replaced.size, placements, unplaced, scheduled, added, removed }
+}
+
+/** A slot the planner chose: nobody has agreed to it yet. */
+async function placeSlot(userId: number, date: string, at: { startTime: string; endTime: string }, taskIds: number[]): Promise<number> {
+  const block = await createNode(userId, 'TimeBlock', {
+    date, startTime: at.startTime, endTime: at.endTime, autoScheduled: true, firmness: 'tentative',
+  })
+  for (const id of taskIds) await createEdge(userId, block.id, id, 'scheduled-for', {})
+  return block.id
+}
+
+/**
+ * Takes a Plan run back: its slots go and the ones it replaced return. A slot
+ * the user has since given a time of their own is theirs now, and stays.
+ */
+export async function undoPlan(userId: number, date: string, run: { added: number[]; removed: Slot[] }): Promise<void> {
+  await inTransaction(async () => {
+    const made = new Set(run.added)
+    for (const b of await getNodes(userId, { type: 'TimeBlock' })) {
+      const p = b.properties as Record<string, unknown>
+      if (made.has(b.id) && p.date === date && firmnessOf(p) === 'tentative') await deleteNode(userId, b.id)
+    }
+    const open = new Set((await getNodes(userId, { type: 'Task' }))
+      .filter((n) => (n.properties as Record<string, unknown>).status !== 'done').map((n) => n.id))
+    for (const slot of run.removed) {
+      const back: number[] = []
+      for (const id of slot.taskIds) if (open.has(id) && !(await hasSlotOn(userId, id, date))) back.push(id)
+      if (back.length) await placeSlot(userId, date, slot, back)
+    }
+  })
 }

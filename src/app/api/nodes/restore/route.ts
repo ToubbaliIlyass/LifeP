@@ -20,6 +20,8 @@ export async function POST(request: Request) {
     /** Ids here refer to the deleted node, and are rewritten to its new id. */
     edges?: { sourceId: number; targetId: number; type: string; properties?: Record<string, unknown> }[]
     previousId?: number
+    /** The time slots that were this to-do's alone, deleted with it. */
+    slots?: Record<string, unknown>[]
   }
 
   if (!body.type) return Response.json({ error: 'type is required' }, { status: 400 })
@@ -39,6 +41,11 @@ export async function POST(request: Request) {
 
     await createEdge(user.id, sourceId, targetId, e.type, e.properties ?? {})
     restoredEdges++
+  }
+
+  for (const slot of node.type === 'Task' && Array.isArray(body.slots) ? body.slots : []) {
+    const block = await createNode(user.id, 'TimeBlock', slot)
+    await createEdge(user.id, block.id, node.id, 'scheduled-for')
   }
 
   return Response.json({ ok: true, node, restoredEdges })

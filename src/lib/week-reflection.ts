@@ -1,5 +1,5 @@
 import type { Todo, TodoList } from '@/lib/todos'
-import { addDays, localDateStr } from '@/lib/date'
+import { addDays, dayOf } from '@/lib/date'
 
 export interface WeekLook {
   /** Everything finished in the last seven days, today included. */
@@ -25,7 +25,7 @@ export function activeDaysOf(todos: Todo[], today: string): number {
   const hit = new Set<string>()
   for (const t of todos) {
     if (!t.done || !t.doneAt || t.prayerKey) continue
-    const d = localDateStr(new Date(t.doneAt))
+    const d = dayOf(t.doneAt)
     if (days.has(d)) hit.add(d)
   }
   return hit.size
@@ -41,7 +41,7 @@ export function lookBack(todos: Todo[], lists: TodoList[], today: string): WeekL
   let done = 0
   for (const t of todos) {
     if (!t.done || !t.doneAt || t.prayerKey) continue
-    const d = localDateStr(new Date(t.doneAt))
+    const d = dayOf(t.doneAt)
     if (!days.has(d)) continue
     done++
     perDay.set(d, (perDay.get(d) ?? 0) + 1)

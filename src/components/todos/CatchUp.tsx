@@ -24,7 +24,8 @@ export function CatchUp({ date, onAway }: { date: string; onAway: () => void }) 
   const lighten = () => {
     const before = plan.moves.map((m) => {
       const t = todos.find((x) => x.id === m.id)!
-      return { id: m.id, when: t.when, time: t.time, timePlanned: t.timePlanned }
+      // A time the planner chose is not put back as one the user set; today's slot is not this day's time.
+      return { id: m.id, when: t.when, time: t.timePlanned || t.timeOn ? undefined : t.time, timePlanned: t.timePlanned }
     })
     for (const m of plan.moves) patch(m.id, { when: m.to, time: null, timePlanned: false })
     record(`Spread ${plan.moves.length} missed to-dos`, () => { for (const b of before) patch(b.id, { when: b.when, time: b.time, timePlanned: b.timePlanned }) })
