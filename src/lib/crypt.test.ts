@@ -10,8 +10,8 @@ const env = (vars: Record<string, string | undefined>) => {
   for (const [k, v] of Object.entries(vars)) if (v === undefined) delete process.env[k]; else process.env[k] = v
 }
 
-test('the cipher is AES-256-GCM: NIST test vectors open with the same parameters', () => {
-  // GCM specification, test cases 14 and 15 (256-bit key, 96-bit nonce).
+test('the cipher is AES-256-GCM: a published test vector opens with the same parameters', () => {
+  // GCM specification, test case 14 (256-bit key, 96-bit nonce).
   const open = (k: string, iv: string, c: string, t: string) => {
     const d = createDecipheriv('aes-256-gcm', Buffer.from(k, 'hex'), Buffer.from(iv, 'hex'), { authTagLength: 16 })
     d.setAuthTag(Buffer.from(t, 'hex'))

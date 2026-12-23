@@ -268,7 +268,7 @@ export async function claimField(userId: number, type: string, name: string, val
 export async function appendToList(userId: number, nodeId: number, type: string, name: string, item: unknown): Promise<void> {
   const [sealed] = await sealField(userId, type, name, [item], nodeId) as unknown[]
   await getDb().update(nodes)
-    // Plain items are JSON objects, sealed ones strings: json_quote keeps a string a string.
+    // A plain item is a JSON object and goes in as json(); a sealed one is a string and goes in as it is.
     .set({
       properties: typeof sealed === 'string'
         ? sql`json_set(json_insert(${nodes.properties}, ${`$.${name}`}, json('[]')), ${`$.${name}[#]`}, ${sealed})`

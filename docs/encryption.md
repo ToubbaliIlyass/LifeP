@@ -86,6 +86,8 @@ npx tsx scripts/encrypt-data.ts --decrypt --apply --backup <file>
 
 3. Run the dry run again: every count must be 0. Only then may the key be removed or an older build deployed.
 
+A build older than stage a does not know the `DataKey` rows: they would show in its export, could reach its AI context, and Start over would delete them. That is harmless once everything is decrypted, or delete them first (`delete from nodes where type = 'DataKey'`, only when every count is 0).
+
 The `DataKey` rows stay. To turn encryption on again, use the same master key (with a different one, encrypted writes fail until those rows are deleted).
 
 ## Rotating the master key
@@ -93,6 +95,8 @@ The `DataKey` rows stay. To turn encryption on again, use the same master key (w
 1. Make a new key and store it. In Vercel set `ACTURE_MASTER_KEY` to the new one and `ACTURE_MASTER_KEY_PREVIOUS` to the old one; redeploy.
 2. Once that deployment is live, with both variables set locally: `npx tsx scripts/backup-data.ts`, then `npx tsx scripts/encrypt-data.ts --rewrap` (dry run) and `--rewrap --apply --backup <file>`.
 3. Remove `ACTURE_MASTER_KEY_PREVIOUS` and redeploy. Keep the old key for as long as any backup or database history made before step 2 exists.
+
+After step 2, a Vercel rollback to a deployment made before step 1 has only the old key and will refuse to run.
 
 This re-wraps the data keys; the values do not change. It therefore does **not** help if someone has had both the old master key and a copy of the database: they could have opened the data keys, which stay the same.
 
