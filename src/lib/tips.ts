@@ -65,6 +65,7 @@ export const TIPS: Tip[] = [
   { id: 'slim', title: 'Need more room?', body: 'Press ⌘/ to hide the sidebar. Settings can also let the lists run the full width.', on: 'desktop' },
   { id: 'deadline', title: 'A deadline isn’t the day you’ll do it', body: 'Give a to-do a day to do it and, separately, a deadline. The deadline stays in sight without crowding Today.', when: (c) => !real(c).some((t) => t.deadline) },
   { id: 'project', title: 'Group steps into a project', body: 'New List, then New project. Its to-dos can sit under headings, and the project shows what’s left.', when: (c) => c.lists.filter((l) => l.kind === 'project').length < 2 },
+  { id: 'project-tags', title: 'Tag a whole project', body: 'Add tags under a project’s title. Filtering by one finds everything inside.', when: (c) => c.lists.some((l) => l.kind === 'project') && !c.lists.some((l) => l.tags?.length) },
   { id: 'area', title: 'Areas hold what never ends', body: 'Use an area for things like Health or Work: no finish line, just projects and to-dos inside.', when: (c) => !c.lists.some((l) => l.kind === 'area') },
   { id: 'hide-list', title: 'Keep a list off Today', body: 'Right-click a list, or press and hold on a phone, and choose Hide from Today. Its to-dos stay in the list.', when: (c) => !c.lists.some((l) => l.hideFromToday) },
   { id: 'checklist', title: 'Checklists inside a to-do', body: 'Open a to-do and add checklist items for the small steps.', when: (c) => !real(c).some((t) => t.checklist.length) },

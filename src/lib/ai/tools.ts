@@ -352,7 +352,7 @@ export function buildTools(
         const loose = open.filter((t) => t.listId === null)
         const filed = open.filter((t) => t.listId !== null)
         return {
-          lists: snap.lists.map((l) => ({ id: l.id, title: l.title, kind: l.kind, areaId: l.areaId, open: count.get(l.id) ?? 0 })),
+          lists: snap.lists.map((l) => ({ id: l.id, title: l.title, kind: l.kind, areaId: l.areaId, open: count.get(l.id) ?? 0, ...(snap.listTags.get(l.id)?.length ? { tags: snap.listTags.get(l.id) } : {}) })),
           todos: [...loose, ...filed].slice(0, 120).map((t) => ({ id: t.id, title: t.title, list: t.listId, listTitle: t.listId !== null ? listTitle.get(t.listId) ?? null : null, tags: snap.tags.get(t.id) ?? [], day: snap.due.get(t.id) ?? null })),
           omitted: Math.max(0, open.length - 120),
         }

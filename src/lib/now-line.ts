@@ -1,5 +1,6 @@
 import type { DayEvent, Todo } from '@/lib/todos'
 import { toMinutes } from '@/lib/schedule'
+import { timeDay } from '@/lib/todos'
 import { DEFAULT_MINUTES } from '@/lib/timetable'
 
 /**
@@ -29,15 +30,15 @@ export function inMinutes(raw: number): string {
 
 /**
  * What is on at `now` (minutes from midnight) and what starts after it.
- * `todos` and `events` are the day's own. Left out: what has no time, to-dos
- * already done, and events already settled (gone to, cancelled, or missed).
+ * `todos` and `events` are the day's own. Left out: what has no time, a time
+ * that is for a day after `day` (on the list by its deadline), to-dos already done, and events already settled (gone to, cancelled, or missed).
  * Of two things on at once, the one that ends first; of two starting
  * together, the longer.
  */
-export function nowAndNext(todos: Todo[], events: DayEvent[], now: number): { current?: NowItem; next?: NowItem } {
+export function nowAndNext(todos: Todo[], events: DayEvent[], now: number, day?: string): { current?: NowItem; next?: NowItem } {
   const items: NowItem[] = []
   for (const t of todos) {
-    if (!t.time || t.done) continue
+    if (!t.time || t.done || (day && (timeDay(t) ?? '') > day)) continue
     const start = toMinutes(t.time)
     items.push({ kind: 'todo', id: t.id, name: t.title || 'New to-do', start, end: start + (t.minutes ?? (t.prayerKey ? PRAYER_MINUTES : DEFAULT_MINUTES)) })
   }

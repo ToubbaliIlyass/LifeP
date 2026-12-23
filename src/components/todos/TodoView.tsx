@@ -31,6 +31,8 @@ import { endOf, lead as leadTime } from '@/lib/reminders'
 import { wallNow } from '@/lib/wallclock'
 import { EventEditor } from './EventEditor'
 import { DayTimetable } from './DayTimetable'
+import { TagInput } from './TagInput'
+import { chipTags, effectiveTags } from '@/lib/tags'
 import { safeGet, safeSet } from '@/lib/storage'
 import { isTabRoot } from './TabBar'
 import { AreaIcon, AreaStylePicker, areaTone, EVENING_TONE, ProgressRing, SOMEDAY_TONE, TodoCheck, VIEW_META } from './parts'
@@ -187,7 +189,7 @@ export function TodoView({
 
   const shown = (t: Todo) => !t.done || justDone.has(t.id)
   const live = (t: Todo) => shown(t) && !inDoneList(t, lists)
-  const tagged = (t: Todo) => !tag || t.tags.includes(tag)
+  const tagged = (t: Todo) => !tag || effectiveTags(t, lists).includes(tag)
 
   // ── Doing things ─────────────────────────────────────────────────────
 
@@ -879,7 +881,7 @@ export function TodoView({
     return head(<Icon className={`w-[22px] h-[22px] shrink-0 ${tone}`} />, title, actions, sub)
   }
   const tagBar = (pool: Todo[]) => {
-    const tags = [...new Set(pool.flatMap((t) => t.tags))].sort()
+    const tags = chipTags(pool, lists, tag)
     if (!tags.length) return null
     const chip = (on: boolean) =>
       `text-[length:calc(12.5px*var(--ts))] max-md:text-[length:calc(14px*var(--ts))] leading-5 max-md:leading-8 rounded-full px-2.5 max-md:px-3.5 font-semibold ${on ? 'bg-foreground/[0.14] text-foreground' : 'text-muted-foreground hover:text-foreground'}`
@@ -1157,11 +1159,13 @@ export function TodoView({
     }
 
     if (tagView !== null) {
-      const all = todos.filter((t) => live(t) && t.tags.includes(tagView) && !t.prayerKey)
+      const all = todos.filter((t) => live(t) && effectiveTags(t, lists).includes(tagView) && !t.prayerKey)
+      const projects = lists.filter((l) => l.kind === 'project' && !l.done && l.tags.includes(tagView)).sort(byOrder)
       return (
         <>
           {head(<Tag className="w-[22px] h-[22px] shrink-0 text-muted-foreground" />, tagView, undefined, 'Everything with this tag, in every list.')}
-          {all.length === 0 ? empty('Nothing tagged this.', 'Tags are added inside a to-do.') : byPlace(all, 'tag')}
+          {projects.length > 0 && <ul className="mb-2">{projects.map((p) => listRow(p, 'Project'))}</ul>}
+          {all.length > 0 ? byPlace(all, 'tag') : projects.length === 0 && empty('Nothing tagged this.', 'Add tags inside a to-do, or under a project’s title.')}
         </>
       )
     }
@@ -1225,6 +1229,8 @@ export function TodoView({
             {more}
             {!list.done && addButton()}
           </header></div>
+          {/* Keyed: what is half typed stays with its own project. */}
+          <TagInput key={list.id} tags={list.tags} onChange={(tags) => patchList(list.id, { tags })} className="mb-1" />
           {facts(lists.find((l) => l.id === list.areaId) ?? null)}
           {notes}
           {listEvents(list)}

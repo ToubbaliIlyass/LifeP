@@ -7,8 +7,10 @@ import { toClock } from '@/lib/timetable'
  * all when neither is there. `now` is minutes from midnight, null until known.
  * A tap hands over the thing the line names, for the page to show.
  */
-export function NowLine({ now, todos, events, onTap, title, className = '' }: {
+export function NowLine({ now, day, todos, events, onTap, title, className = '' }: {
   now: number | null
+  /** The day `todos` are on screen for. */
+  day: string
   todos: Todo[]
   events: DayEvent[]
   onTap: (item: NowItem) => void
@@ -16,7 +18,7 @@ export function NowLine({ now, todos, events, onTap, title, className = '' }: {
   className?: string
 }) {
   if (now === null) return null
-  const { current, next } = nowAndNext(todos, events, now)
+  const { current, next } = nowAndNext(todos, events, now, day)
   const named = current ?? next
   if (!named) return null
   return (

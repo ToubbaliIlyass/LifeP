@@ -54,3 +54,10 @@ test('the thing to show is named by kind and id, and a nameless to-do has a name
 test('how long until it, in words', () => {
   assert.deepEqual([0.2, 27, 60, 125].map(inMinutes), ['1 min', '27 min', '1 h', '2 h 5 min'])
 })
+
+test('today’s slot on a to-do of another day counts; a time set for a later day does not', () => {
+  const day = '2026-12-23'
+  const slot = todo('Overdue, slotted', '15:00', { when: '2026-12-20', timeOn: day })
+  const later = todo('Due today, set for tomorrow', '14:00', { when: '2026-12-24' })
+  assert.equal(nowAndNext([later, slot], [], at(9), day).next?.name, 'Overdue, slotted')
+})

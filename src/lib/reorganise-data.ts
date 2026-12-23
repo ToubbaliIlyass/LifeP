@@ -3,7 +3,7 @@ import { buildTodos } from '@/lib/todos'
 import type { OrgSnapshot } from '@/lib/reorganise'
 
 /** The lists and to-dos as the app shows them, and every link between the two, for rearranging. */
-export async function organisationSnapshot(userId: number, today: string): Promise<OrgSnapshot & { tags: Map<number, string[]>; due: Map<number, string | null> }> {
+export async function organisationSnapshot(userId: number, today: string): Promise<OrgSnapshot & { tags: Map<number, string[]>; listTags: Map<number, string[]>; due: Map<number, string | null> }> {
   const [nodes, edges] = await Promise.all([getNodes(userId), getEdges(userId)])
   const { todos, lists } = buildTodos({ date: today, nodes, edges })
   const listIds = new Set(lists.map((l) => l.id))
@@ -24,6 +24,7 @@ export async function organisationSnapshot(userId: number, today: string): Promi
     lists: lists.filter((l) => !l.done).map((l) => ({ id: l.id, title: l.title, kind: l.kind, areaId: l.areaId })),
     listEdges,
     tags: new Map(todos.map((t) => [t.id, t.tags])),
+    listTags: new Map(lists.map((l) => [l.id, l.tags])),
     due: new Map(todos.map((t) => [t.id, t.when])),
   }
 }

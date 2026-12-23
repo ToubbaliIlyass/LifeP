@@ -16,7 +16,7 @@ import { dayFacts } from '@/lib/tuck/mood'
 import { useWallNow } from '@/lib/useWallNow'
 import { byDay, inDoneList, isToday } from '@/lib/todo-views'
 import type { NowItem } from '@/lib/now-line'
-import { timeDay, type Todo } from '@/lib/todos'
+import type { Todo } from '@/lib/todos'
 
 /** Brings a thing on today's list to the middle of the screen, and tints its row for a moment. */
 function showInList({ kind, id }: NowItem) {
@@ -90,8 +90,8 @@ export function TodayCards({ date, timetable = false, shows = () => true }: {
       {mounted && !card && !timetable && (
         <NowLine
           now={now.getHours() * 60 + now.getMinutes()}
-          // A time set for a later day (here by its deadline) is not a time today.
-          todos={todos.filter((t) => shows(t) && !inDoneList(t, lists) && isToday(t, listDate, lists) && !((timeDay(t) ?? '') > listDate)).sort(byDay)}
+          day={listDate}
+          todos={todos.filter((t) => shows(t) && !inDoneList(t, lists) && isToday(t, listDate, lists)).sort(byDay)}
           events={events.filter((e) => e.date === listDate)}
           onTap={showInList}
           title="Show it in the list"

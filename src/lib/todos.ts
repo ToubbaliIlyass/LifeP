@@ -108,6 +108,8 @@ export interface TodoList {
   notes: string
   /** A project's headings, in order. Kept on the project, so one can be empty, renamed or reordered. */
   headings: Heading[]
+  /** A project's tags, which apply to everything in it (src/lib/tags.ts). Always empty on an area; a converted project's are still stored. */
+  tags: string[]
   /** The area a project belongs to. */
   areaId: number | null
   deadline: string | null
@@ -280,6 +282,7 @@ export function buildTodos({
         title: displayName(n.type, p),
         notes: str(p.description) ?? '',
         headings: kind === 'project' ? headingsOf(p.headings) : [],
+        tags: kind === 'project' ? tagsOf(p.tags) : [],
         areaId,
         deadline: str(kind === 'area' ? p.targetDate : p.dueDate),
         hideFromToday: p.hideFromToday === true,

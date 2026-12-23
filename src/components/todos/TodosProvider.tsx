@@ -500,7 +500,7 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     const res = await run(() => fetch('/api/todos', json('POST', { kind, title: '', areaId, order })))
     const { id } = ((await res?.json().catch(() => ({}))) ?? {}) as { id?: number }
     if (!id) return null
-    const list: TodoList = { id, kind, title: '', notes: '', headings: [], areaId: kind === 'project' ? areaId : null, deadline: null, hideFromToday: false, done: false, doneAt: null, order }
+    const list: TodoList = { id, kind, title: '', notes: '', headings: [], tags: [], areaId: kind === 'project' ? areaId : null, deadline: null, hideFromToday: false, done: false, doneAt: null, order }
     setData((d) => (d ? { ...d, lists: [...d.lists, list] } : d))
     return id
   }, [run])

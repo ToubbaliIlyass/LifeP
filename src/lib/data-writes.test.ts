@@ -153,6 +153,29 @@ test('deleting a to-do takes its slot along, and undoing that brings both back',
   assert.deepEqual((await blocksOf(back.node.id)).map((p) => p.startTime), ['15:00'])
 })
 
+test('a project’s tags are saved, survive delete and undo, and are not written on an area', async () => {
+  const todosRoute = await import('@/app/api/todos/route')
+  const one = await import('@/app/api/todos/[id]/route')
+  const nodeRoute = await import('@/app/api/nodes/[id]/route')
+  const restore = await import('@/app/api/nodes/restore/route')
+  const req = (method: string, body?: unknown) => new Request('http://x', { method, ...(body ? { body: JSON.stringify(body) } : {}) })
+  const at = (id: number) => ({ params: Promise.resolve({ id: String(id) }) })
+
+  const { id } = await (await todosRoute.POST(req('POST', { kind: 'project', title: 'Thesis', tags: ['school', 5] }))).json()
+  assert.deepEqual((await propsOf(id)).tags, ['school'])
+  await one.PATCH(req('PATCH', { tags: ['school', 'writing'] }), at(id))
+  await one.PATCH(req('PATCH', { title: 'Thesis, part two' }), at(id))
+  const { deleted } = await (await nodeRoute.DELETE(req('DELETE'), at(id))).json()
+  const back = await (await restore.POST(req('POST', { ...deleted, previousId: id }))).json()
+  assert.deepEqual((await propsOf(back.node.id)).tags, ['school', 'writing'])
+  await one.PATCH(req('PATCH', { tags: [] }), at(back.node.id))
+  assert.equal((await propsOf(back.node.id)).tags, undefined)
+
+  const area = await q.createNode(userId, 'Goal', { name: 'Home', status: 'active', tags: ['kept'] })
+  await one.PATCH(req('PATCH', { tags: [] }), at(area.id))
+  assert.deepEqual((await propsOf(area.id)).tags, ['kept'])
+})
+
 const post = (body: unknown) => importRoute.POST(new Request('http://x/api/import', { method: 'POST', body: JSON.stringify(body) }))
 
 test('an import points the ids kept inside its data at the new nodes', async () => {

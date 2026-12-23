@@ -83,13 +83,15 @@ export async function POST(request: Request) {
   const kind = typeof body.kind === 'string' ? body.kind : 'todo'
   const order = typeof body.order === 'number' ? { order: body.order } : {}
 
+  const tags = Array.isArray(body.tags) ? body.tags.filter((t): t is string => typeof t === 'string') : []
+
   if (kind === 'area') {
     const node = await createNode(user.id, 'Goal', { name: title, status: 'active', ...order })
     return Response.json({ ok: true, id: node.id })
   }
 
   if (kind === 'project') {
-    const node = await createNode(user.id, 'Project', { name: title, status: 'active', ...order })
+    const node = await createNode(user.id, 'Project', { name: title, status: 'active', ...(tags.length ? { tags } : {}), ...order })
     const area = typeof body.areaId === 'number' ? await getNodeById(user.id, body.areaId) : undefined
     if (area?.type === 'Goal') await createEdge(user.id, node.id, area.id, 'part-of')
     return Response.json({ ok: true, id: node.id })
@@ -97,7 +99,6 @@ export async function POST(request: Request) {
 
   if (!title) return Response.json({ error: 'A to-do needs a title' }, { status: 400 })
 
-  const tags = Array.isArray(body.tags) ? body.tags.filter((t): t is string => typeof t === 'string') : []
   // The user's day, not the server's (UTC), for a to-do given no day of its own.
   const today = (await clockFor(user.id, body.tz)).date
   const recurrence = recurrenceFor(body.repeats, day(body.when) ?? today, body.repeatDays)

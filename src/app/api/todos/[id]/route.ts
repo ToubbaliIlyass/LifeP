@@ -60,7 +60,11 @@ export async function PATCH(
   if (typeof body.title === 'string') props.name = body.title.trim().slice(0, 300)
   if (typeof body.notes === 'string') put(props, isList ? 'description' : 'notes', body.notes)
   if (typeof body.order === 'number') props.order = body.order
-  if (Array.isArray(body.tags)) put(props, 'tags', body.tags.length ? body.tags : null)
+  // Not an area: one that was a project keeps its tags stored, untouched.
+  if (Array.isArray(body.tags) && node.type !== 'Goal') {
+    const tags = body.tags.filter((t): t is string => typeof t === 'string' && !!t.trim())
+    put(props, 'tags', tags.length ? tags : null)
+  }
 
   // A to-do: when it reminds you. See src/lib/reminders.ts.
   if (node.type === 'Task') applyReminderChanges(props, body, await nowFor(user.id, body))
