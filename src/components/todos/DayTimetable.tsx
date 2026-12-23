@@ -6,6 +6,9 @@ import type { DayEvent, Todo } from '@/lib/todos'
 import { DEFAULT_MINUTES, SNAP, hoursFor, layout, timeAt, toClock } from '@/lib/timetable'
 import { toMinutes } from '@/lib/schedule'
 import { wallNow } from '@/lib/wallclock'
+import { todayStr } from '@/lib/date'
+import { inMinutes, PRAYER_MINUTES } from '@/lib/now-line'
+import { NowLine } from './NowLine'
 import { TodoCheck } from './parts'
 
 /**
@@ -26,8 +29,6 @@ const HOUR_PX = 64
 /** The shortest a block is drawn, in pixels, so a five-minute thing can still be read and tapped. */
 const MIN_PX = 26
 const MIN_SPAN = (MIN_PX / HOUR_PX) * 60
-/** How long a prayer is drawn when it has no length of its own. */
-const PRAYER_MINUTES = 15
 /** The longest a to-do can be stretched to (as the route keeps it) and the shortest. */
 const MAX_MINUTES = 8 * 60
 const MIN_MINUTES = SNAP
@@ -81,14 +82,15 @@ function holdPage(cursor: string | null) {
 }
 
 /** A block's top or bottom edge, which stretches it (DayTimetable's `grab`). The bottom one has a grip. */
-function Edge({ edge, held = false, onGrab }: { edge: 'start' | 'end'; held?: boolean; onGrab: (e: React.PointerEvent<HTMLElement>) => void }) {
+function Edge({ edge, held = false, onGrab, onTap }: { edge: 'start' | 'end'; held?: boolean; onGrab: (e: React.PointerEvent<HTMLElement>) => void; onTap: () => void }) {
   return (
     <div
       data-resize={edge}
       aria-hidden
       onPointerDown={onGrab}
-      onClick={(e) => e.stopPropagation()}
-      className={`absolute left-0 right-0 z-10 flex cursor-ns-resize touch-none justify-center ${edge === 'start' ? 'top-0 h-[7px]' : 'bottom-0 h-[9px] max-md:h-3.5 items-end pb-[2px]'}`}
+      // Part of the block to a tap: on a short one the edges are most of it.
+      onClick={(e) => { e.stopPropagation(); onTap() }}
+      className={`absolute left-0 right-0 z-10 flex cursor-ns-resize touch-none [@media(pointer:coarse)]:touch-pan-y justify-center ${edge === 'start' ? 'top-0 h-[7px]' : 'bottom-0 h-[9px] max-md:h-3.5 items-end pb-[2px]'}`}
     >
       {edge === 'end' && <span className={`h-[3px] w-6 rounded-full bg-foreground/40 transition-opacity md:opacity-0 md:group-hover/blk:opacity-100 ${held ? 'md:opacity-100' : ''}`} />}
     </div>
@@ -119,6 +121,8 @@ const SIDE_MIN = 250, SIDE_MAX = 300, SIDE_GAP = 32
 const INSIDE_MIN = 860
 /** The least the hours shrink to: below this the panel scrolls instead. */
 const FIT_MIN = 240
+/** How long a finger holds a block's edge before it stretches; before that, a move scrolls. */
+const HOLD_MS = 350
 
 export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, onOpen, onOpenEvent, onAttended, onRestore, onAdd, onToggle, onPlace, onResize }: Props) {
   const grid = useRef<HTMLDivElement>(null)
@@ -309,17 +313,31 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
   // ── Stretching, from the top or bottom edge ──────────────────────────
   /*
    * The bottom edge changes how long it takes; the top edge changes when it
-   * starts and keeps its end. Both follow the pointer to the quarter hour
-   * (mouse, pen or finger: the edge takes the touch, not the page), and
-   * letting go is one change, which also agrees to a time the planner chose.
+   * starts and keeps its end. Both follow the pointer to the quarter hour,
+   * and letting go is one change, which also agrees to a time the planner chose.
    */
   function grab(e: React.PointerEvent<HTMLElement>, t: Todo, edge: 'start' | 'end', start: number, end: number) {
     if (e.button !== 0) return
     e.stopPropagation()
-    e.preventDefault()
+    // A finger on an edge is usually a scroll that began there: it stretches only once held still (HOLD_MS),
+    // and a move before that is left to the page. A mouse or pen takes the edge at once.
+    const touch = e.pointerType === 'touch'
+    if (!touch) e.preventDefault()
     const y0 = e.clientY
     let cur = { start, end }
+    let armed = !touch
+    const still = (ev: Event) => { if (armed) ev.preventDefault() }
+    const timer = touch ? window.setTimeout(() => {
+      armed = true
+      navigator.vibrate?.(10)
+      holdPage('ns-resize')
+      setStretch({ id: t.id, start, end })
+    }, HOLD_MS) : 0
     const move = (ev: PointerEvent) => {
+      if (!armed) {
+        if (Math.abs(ev.clientY - y0) > 8 || Math.abs(ev.clientX - e.clientX) > 8) up(ev)
+        return
+      }
       const d = Math.round((((ev.clientY - y0) / HOUR_PX) * 60) / SNAP) * SNAP
       cur = edge === 'end'
         ? { start, end: Math.max(start + MIN_MINUTES, Math.min(end + d, start + MAX_MINUTES, 24 * 60)) }
@@ -327,19 +345,27 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
       setStretch({ id: t.id, ...cur })
     }
     const up = (ev: PointerEvent) => {
+      window.clearTimeout(timer)
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)
+      window.removeEventListener('touchmove', still)
+      window.removeEventListener('contextmenu', still)
+      if (!armed) return
       holdPage(null)
       justDragged.current = true
-      window.setTimeout(() => { justDragged.current = false }, 0)
+      // A finger's click comes later than a mouse's.
+      window.setTimeout(() => { justDragged.current = false }, touch ? 400 : 0)
       setStretch(null)
       if (ev.type === 'pointerup' && (cur.start !== start || cur.end !== end)) onResize(t, toClock(cur.start), cur.end - cur.start)
     }
-    holdPage('ns-resize')
+    if (!touch) holdPage('ns-resize')
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
     window.addEventListener('pointercancel', up)
+    // Once held, the page must not scroll under the stretch, nor a long press open a menu.
+    window.addEventListener('touchmove', still, { passive: false })
+    window.addEventListener('contextmenu', still)
   }
 
   // ── Tapping ──────────────────────────────────────────────────────────
@@ -368,12 +394,6 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
   const minutesLabel = (a: number, b: number) => `${toClock(a)}–${toClock(b)}`
 
   // ── Where the day is ─────────────────────────────────────────────────
-  /** What is on now, and what comes next: to-dos not yet done and events not yet settled. */
-  const pending = (b: Block) => (b.kind === 'todo' ? !b.todo.done : !b.event.status)
-  const nameOf = (b: Block) => (b.kind === 'todo' ? b.todo.title || 'New to-do' : b.event.title)
-  const current = now === null ? undefined : laid.filter((b) => pending(b) && b.start <= now && now < b.end).sort((a, b) => a.end - b.end)[0]
-  const next = now === null ? undefined : laid.filter((b) => pending(b) && b.start > now).sort((a, b) => a.start - b.start)[0]
-  const inMinutes = (raw: number) => { const m = Math.max(1, Math.ceil(raw)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` }
   /** Brings the line to the middle of the screen, moving the hours and the page as far as it takes. */
   const toNow = () => nowLine.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   /** The clock as it reads: 21:49 until 21:50, never rounded ahead. */
@@ -456,22 +476,7 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
       )}
 
       {/* Where the day is, in words: the time, what is on, what is next. A tap brings the hours back to now. */}
-      {now !== null && (current || next) && (
-        <button
-          type="button"
-          onClick={toNow}
-          title="Show now"
-          className="mt-2.5 -mx-2 flex w-[calc(100%+1rem)] min-h-9 max-md:min-h-11 items-center gap-2 rounded-lg px-2 text-left text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(14.5px*var(--ts))] hover:bg-foreground/[0.04]"
-        >
-          <span className="shrink-0 rounded-md bg-red-500 px-1.5 font-semibold leading-[20px] tabular-nums text-white">{clock}</span>
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">
-            {current ? <>Now: <span className="font-medium text-foreground">{nameOf(current)}</span>, until {toClock(current.end)}</>
-              : next ? <>Next: <span className="font-medium text-foreground">{nameOf(next)}</span> at {toClock(next.start)}, in {inMinutes(next.start - now)}</>
-              : 'Nothing else on the clock today'}
-            {current && next && <span className="max-md:hidden"> · then {nameOf(next)} at {toClock(next.start)}</span>}
-          </span>
-        </button>
-      )}
+      <NowLine now={now} day={todayStr()} todos={todos} events={events} onTap={toNow} title="Show now" className="mt-2.5" />
 
       {/* What was called off today, in one quiet line, each a tap from being put back. */}
       {cancelled.length > 0 && (
@@ -579,6 +584,7 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
             }
             const t = b.todo
             const prayer = !!t.prayerKey
+            const openIt = () => { if (!justDragged.current && !prayer) onOpen(t) }
             return (
               <div
                 key={b.key}
@@ -587,7 +593,7 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
                 role="button"
                 tabIndex={-1}
                 onPointerDown={(e) => press(e, t)}
-                onClick={() => { if (!justDragged.current && !prayer) onOpen(t) }}
+                onClick={openIt}
                 title={`${t.title} · ${minutesLabel(b.start, b.end)}${t.timePlanned ? ' · planned, not yet agreed' : ''}`}
                 className={`group/blk absolute overflow-hidden rounded-md px-2 py-[3px] select-none ${
                   prayer
@@ -608,9 +614,9 @@ export function DayTimetable({ todos, events, ready, sel, openId, renderOpen, on
                     {minutesLabel(b.start, b.end)}{t.timePlanned && ' · planned'}
                   </div>
                 )}
-                {/* The edges stretch it: hover one for the resize cursor; on a phone the grip at the bottom shows where. */}
-                {!prayer && !t.done && <Edge edge="start" onGrab={(e) => grab(e, t, 'start', b.start, b.end)} />}
-                {!prayer && !t.done && <Edge edge="end" held={stretch?.id === t.id} onGrab={(e) => grab(e, t, 'end', b.start, b.end)} />}
+                {/* The edges stretch it: hover one for the resize cursor; on a phone the grip at the bottom shows where to hold. */}
+                {!prayer && !t.done && <Edge edge="start" onGrab={(e) => grab(e, t, 'start', b.start, b.end)} onTap={openIt} />}
+                {!prayer && !t.done && <Edge edge="end" held={stretch?.id === t.id} onGrab={(e) => grab(e, t, 'end', b.start, b.end)} onTap={openIt} />}
               </div>
             )
           })}
