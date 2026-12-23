@@ -3,7 +3,7 @@ import { getEdges, getNodes } from '@/lib/graph/queries'
 import { containerOf } from '@/lib/todos'
 import { clockFor } from '@/lib/clock-server'
 import { archivedOf, monthOf } from '@/lib/archive'
-import { markRestored } from '@/lib/archive-server'
+import { markRestored } from '@/lib/graph/queries'
 
 /**
  * Puts things back from the Archive: `{ ids: number[] }` or `{ month: '2026-09' }`.

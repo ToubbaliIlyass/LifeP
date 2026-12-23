@@ -1,7 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm'
-import { getDb } from '@/lib/db'
-import { nodes } from '@/lib/db/schema'
-import { getNodes } from '@/lib/graph/queries'
+import { getNodes, insertNodeUnlessExists, setFields } from '@/lib/graph/queries'
 import type { Madhab } from '@/lib/prayer-times'
 
 /**
@@ -198,19 +195,8 @@ export async function readSettings(userId: number): Promise<Settings> {
  */
 export async function writeSettings(userId: number, patch: Partial<Settings>): Promise<Settings> {
   // Only if there is none, decided by the database, so two first writes make one node.
-  await getDb().run(sql`insert into nodes (user_id, type, properties)
-    select ${userId}, 'Settings', ${JSON.stringify(DEFAULT_SETTINGS)}
-    where not exists (select 1 from nodes where user_id = ${userId} and type = 'Settings')`)
+  await insertNodeUnlessExists(userId, 'Settings', DEFAULT_SETTINGS as unknown as Record<string, unknown>)
   const node = (await settingsNode(userId))!
-  const sets = Object.entries(patch).filter(([, v]) => v !== undefined)
-    // The key goes into a JSON path: only a plain name can.
-    .filter(([k]) => /^\w+$/.test(k))
-    .map(([k, v]) => sql`, ${`$.${k}`}, json(${JSON.stringify(v)})`)
-  if (sets.length) {
-    await getDb().update(nodes)
-      .set({ properties: sql`json_set(${nodes.properties}${sql.join(sets)})`, updatedAt: new Date().toISOString() })
-      .where(and(eq(nodes.id, node.id), eq(nodes.userId, userId)))
-      .run()
-  }
+  await setFields(userId, node.id, 'Settings', patch as Record<string, unknown>)
   return readSettings(userId)
 }

@@ -1,9 +1,6 @@
 import webpush, { type PushSubscription } from 'web-push'
-import { and, eq, sql } from 'drizzle-orm'
-import { db, getDb } from '@/lib/db'
-import { nodes, users } from '@/lib/db/schema'
 import type { Node } from '@/lib/db/schema'
-import { deleteNode, getEdges, getNodes, updateNode } from '@/lib/graph/queries'
+import { appendToList, claimField, deleteNode, getEdges, getNodes, insertNodeUnlessExists, replaceIfUnchanged as writeIfUnchanged, updateNode, userIdsWithType } from '@/lib/graph/queries'
 import { readSettings, writeSettings } from '@/lib/settings'
 import { momentIn, zoneFor } from '@/lib/clock'
 import { buildTodos, TODO_TYPES } from '@/lib/todos'
@@ -67,9 +64,7 @@ export async function saveDevice(userId: number, sub: PushSubscription, label: s
   if (had && had.keys.p256dh === sub.keys.p256dh && had.keys.auth === sub.keys.auth) return
   if (existing) await updateNode(userId, existing.id, props)
   // Decided by the database: two tabs opening at once would each make one, and every reminder would come twice.
-  else await getDb().run(sql`insert into nodes (user_id, type, properties)
-    select ${userId}, ${PUSH_TYPE}, ${JSON.stringify(props)}
-    where not exists (select 1 from nodes where user_id = ${userId} and type = ${PUSH_TYPE} and json_extract(properties, '$.endpoint') = ${sub.endpoint})`)
+  else await insertNodeUnlessExists(userId, PUSH_TYPE, props, 'endpoint')
 }
 
 /** The user's devices, each once even if it was written down twice. */
@@ -137,26 +132,10 @@ const owedOn = (d: Node): Owed[] => {
   return Array.isArray(v) ? (v as Owed[]).filter((o) => typeof o?.until === 'number' && typeof o.payload?.tag === 'string') : []
 }
 
-/**
- * Writes a node only if nobody has since it was read. That is what makes a
- * claim: of two runs that overlap one gets it, and a tick made meanwhile is
- * never written over.
- */
-async function writeIfUnchanged(node: Node, properties: Record<string, unknown>): Promise<boolean> {
-  const done = await getDb().update(nodes).set({ properties, updatedAt: new Date().toISOString() })
-    .where(and(eq(nodes.id, node.id), eq(nodes.userId, node.userId), eq(nodes.updatedAt, node.updatedAt)))
-    .returning({ id: nodes.id }).all()
-  return done.length > 0
-}
-
 /** The summary belongs to no to-do, so its "sent" is kept in settings; true for the one run that gets it. */
 async function claimSummary(userId: number, date: string): Promise<boolean> {
   await writeSettings(userId, {}) // makes the node when there is none
-  const done = await getDb().update(nodes)
-    .set({ properties: sql`json_set(${nodes.properties}, '$.remindSummarySentOn', ${date})` })
-    .where(and(eq(nodes.userId, userId), eq(nodes.type, 'Settings'), sql`coalesce(json_extract(${nodes.properties}, '$.remindSummarySentOn'), '') <> ${date}`))
-    .returning({ id: nodes.id }).all()
-  return done.length > 0
+  return claimField(userId, 'Settings', 'remindSummarySentOn', date)
 }
 
 /** Sends one user's due reminders, and what an earlier minute could not; returns how many came due. */
@@ -214,20 +193,15 @@ export async function dispatchFor(userId: number, at: Date = new Date(), send: S
       if (outcome === 'later') later.push(o)
     }
     // Added in the database, so what another run has put there stays.
-    for (const o of later) {
-      await getDb().update(nodes)
-        .set({ properties: sql`json_set(json_insert(${nodes.properties}, '$.retry', json('[]')), '$.retry[#]', json(${JSON.stringify(o)}))`, updatedAt: new Date().toISOString() })
-        .where(eq(nodes.id, device.id)).run()
-    }
+    for (const o of later) await appendToList(userId, device.id, PUSH_TYPE, 'retry', o)
   }))
   return claimed.length
 }
 
 /** Everyone with a device, once. Called every minute by the scheduled job. */
 export async function dispatchAll(): Promise<{ users: number; reminders: number }> {
-  const withDevices = await db.selectDistinct({ id: users.id }).from(users)
-    .innerJoin(nodes, and(eq(nodes.userId, users.id), eq(nodes.type, PUSH_TYPE))).all()
+  const withDevices = await userIdsWithType(PUSH_TYPE)
   let reminders = 0
-  for (const u of withDevices) reminders += await dispatchFor(u.id).catch((e) => { console.error('[push] dispatch failed for a user', e); return 0 })
+  for (const id of withDevices) reminders += await dispatchFor(id).catch((e) => { console.error('[push] dispatch failed for a user', e); return 0 })
   return { users: withDevices.length, reminders }
 }

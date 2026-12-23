@@ -1,6 +1,7 @@
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
 import { createNode, createEdge, updateNode } from '@/lib/graph/queries'
 import { inTransaction } from '@/lib/db'
+import { KEY_TYPE } from '@/lib/db/sealed'
 import { createNodeType, nodeTypeExists } from '@/lib/db/node-types'
 import type { Node, Edge, NodeType } from '@/lib/db/schema'
 
@@ -46,6 +47,8 @@ export async function POST(request: Request) {
 
     // Import nodes, mapping old IDs to new IDs
     for (const node of payload.nodes) {
+      // A key record is never part of a backup: one that is in a file is not taken.
+      if (node.type === KEY_TYPE) continue
       const created = await createNode(user.id, node.type, node.properties as Record<string, unknown>)
       nodeIdMap.set(node.id, created.id)
       importedNodes++
@@ -64,6 +67,7 @@ export async function POST(request: Request) {
     // Ids kept inside node data (a repeating to-do's series, what a learning record is about)
     // still name the old nodes: point them at the new ones, or the history and links fall apart.
     for (const node of payload.nodes) {
+      if (!nodeIdMap.has(node.id)) continue
       const props = { ...(node.properties as Record<string, unknown>) }
       let changed = false
       for (const key of ID_KEYS) {

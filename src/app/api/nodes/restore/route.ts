@@ -1,7 +1,5 @@
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
-import { sql } from 'drizzle-orm'
-import { getDb } from '@/lib/db'
-import { createNode, createEdge, getNodeById, restoreNode } from '@/lib/graph/queries'
+import { createNode, createEdge, getNodeById, lastNodeId, restoreNode } from '@/lib/graph/queries'
 
 /**
  * Puts back a node that was just deleted, along with the edges cascaded away
@@ -30,9 +28,9 @@ export async function POST(request: Request) {
   if (!body.type) return Response.json({ error: 'type is required' }, { status: 400 })
 
   // Only an id the database has given out before: a made-up one could use up every id there is.
-  const last = await getDb().get<{ seq: number }>(sql`select seq from sqlite_sequence where name = 'nodes'`)
+  const last = await lastNodeId()
   const before = body.previousId
-  const node = Number.isInteger(before) && before! > 0 && before! <= (last?.seq ?? 0)
+  const node = Number.isInteger(before) && before! > 0 && before! <= last
     ? await restoreNode(user.id, before!, body.type, body.properties ?? {})
     : await createNode(user.id, body.type, body.properties ?? {})
 

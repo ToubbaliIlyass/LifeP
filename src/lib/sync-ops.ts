@@ -1,4 +1,3 @@
-import { and, eq, inArray, lt, sql } from 'drizzle-orm'
 import { DELETE as deleteNode } from '@/app/api/nodes/[id]/route'
 import { POST as restoreNode } from '@/app/api/nodes/restore/route'
 import { PATCH as patchTodo } from '@/app/api/todos/[id]/route'
@@ -10,9 +9,8 @@ import { PATCH as patchEvent } from '@/app/api/events/[id]/route'
 import { POST as resolveEvent } from '@/app/api/events/[id]/resolve/route'
 import { POST as addEvent } from '@/app/api/events/route'
 import { actAs, type CurrentUser } from '@/lib/auth/getCurrentUser'
-import { getDb, inTransaction } from '@/lib/db'
-import { nodes } from '@/lib/db/schema'
-import { createNode } from '@/lib/graph/queries'
+import { inTransaction } from '@/lib/db'
+import { createNode, deleteOlderThan, findByField } from '@/lib/graph/queries'
 import { isLocal } from '@/lib/outbox'
 
 /**
@@ -48,12 +46,8 @@ const ROUTES: [string, RegExp, Handler][] = [
   ['POST', /^\/api\/nodes\/restore$/, restoreNode],
 ]
 
-const field = (name: string) => sql<string>`json_extract(${nodes.properties}, ${`$.${name}`})`
-
 async function recorded(userId: number, name: 'op' | 'local', values: (string | number)[]): Promise<OpResult[]> {
-  if (!values.length) return []
-  const rows = await getDb().select().from(nodes)
-    .where(and(eq(nodes.userId, userId), eq(nodes.type, 'SyncOp'), inArray(field(name), values as string[]))).all()
+  const rows = await findByField(userId, 'SyncOp', name, values)
   return rows.map((r) => { const p = r.properties as { op: string; status: number; body: Record<string, unknown> }; return { id: p.op, status: p.status, body: p.body } })
 }
 
@@ -126,7 +120,7 @@ export async function applyOps(user: CurrentUser, ops: SentOp[]): Promise<OpResu
     results.push(r)
   }
   // Tidying up must never cost the answers.
-  await inTransaction(() => getDb().delete(nodes).where(and(eq(nodes.userId, user.id), eq(nodes.type, 'SyncOp'), lt(nodes.createdAt, sql`datetime('now', '-30 days')`))).run())
+  await inTransaction(() => deleteOlderThan(user.id, 'SyncOp', 30))
     .catch((e) => console.error('[outbox] tidying failed', e))
   return results
 }

@@ -213,6 +213,9 @@ test('the identities migration keeps who someone is becoming as a goal memory', 
   const { createClient } = await import('@libsql/client')
   const { readFileSync } = await import('node:fs')
   const db = createClient({ url: process.env.TURSO_DATABASE_URL! })
+  // That SQL ran on data written before encryption, which it can read: written plain here.
+  const writes = process.env.ACTURE_ENCRYPT_WRITES
+  delete process.env.ACTURE_ENCRYPT_WRITES
   const runnerNode = await q.createNode(userId, 'Identity', { name: 'a runner', hue: 2 })
   await q.createNode(userId, 'Identity', { name: '  ' })
   const area = await q.createNode(userId, 'Goal', { name: 'Health' })
@@ -220,6 +223,7 @@ test('the identities migration keeps who someone is becoming as a goal memory', 
   // Already applied to this database when it was set up, so run its statements again by hand.
   const sql = readFileSync(join(process.cwd(), 'drizzle/0005_identities_to_memories.sql'), 'utf8')
   for (const st of sql.split('--> statement-breakpoint')) await db.execute(st)
+  if (writes) process.env.ACTURE_ENCRYPT_WRITES = writes
   const all = await q.getNodes(userId)
   assert.equal(all.filter((n) => n.type === 'Identity').length, 0)
   const goals = all.filter((n) => n.type === 'Memory').map((n) => n.properties)

@@ -1,7 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { eq } from 'drizzle-orm'
-import { db } from '@/lib/db'
-import { users } from '@/lib/db/schema'
+import { claimFirstUser, createUser, getUserByAuthId } from '@/lib/db/users'
 import { createSupabaseServerClient } from '@/lib/supabase/server'
 import { DEV_TEST_AUTH_ID, DEV_TEST_EMAIL, devTestLogin } from './devTestUser'
 
@@ -62,10 +60,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
   // The local test user (see devTestUser.ts): a row of its own, never an existing one.
   if (devTestLogin()) {
-    const row =
-      (await db.select().from(users).where(eq(users.authId, DEV_TEST_AUTH_ID)).get()) ??
-      (await db.insert(users).values({ name: 'Test', authId: DEV_TEST_AUTH_ID, email: DEV_TEST_EMAIL }).returning().get())
-    return { id: row.id, name: row.name, email: row.email }
+    return (await getUserByAuthId(DEV_TEST_AUTH_ID)) ?? createUser({ name: 'Test', authId: DEV_TEST_AUTH_ID, email: DEV_TEST_EMAIL })
   }
 
   const supabase = await createSupabaseServerClient()
@@ -80,31 +75,9 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 
   if (!isEmailAllowed(email)) return null
 
-  const linked = await db.select().from(users).where(eq(users.authId, authId)).get()
-  if (linked) return { id: linked.id, name: linked.name, email: linked.email }
-
-  // Not linked yet. Only the very first sign-in, before anyone is linked, claims the earliest
-  // unlinked row (the data from before auth). After that, everyone new gets a row of their own:
-  // a second person must never inherit a leftover row and the data under it.
-  const all = await db.select().from(users).all()
-  const claimable = all.some((u) => u.authId) ? undefined : all.filter((u) => !u.authId).sort((a, b) => a.id - b.id)[0]
-
-  if (claimable) {
-    const updated = await db
-      .update(users)
-      .set({ authId, email })
-      .where(eq(users.id, claimable.id))
-      .returning()
-      .get()
-    return { id: updated.id, name: updated.name, email: updated.email }
-  }
-
-  const created = await db
-    .insert(users)
-    .values({ name: data.user.user_metadata?.full_name ?? 'You', authId, email })
-    .returning()
-    .get()
-  return { id: created.id, name: created.name, email: created.email }
+  return (await getUserByAuthId(authId))
+    ?? (await claimFirstUser(authId, email))
+    ?? createUser({ name: data.user.user_metadata?.full_name ?? 'You', authId, email })
 }
 
 /**

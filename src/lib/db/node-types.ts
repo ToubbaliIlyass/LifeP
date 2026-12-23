@@ -2,9 +2,16 @@ import { eq, and } from 'drizzle-orm'
 import { getDb } from '@/lib/db'
 import { nodeTypes } from '@/lib/db/schema'
 import type { NodeType } from '@/lib/db/schema'
+import { openValue, sealColumn } from '@/lib/db/sealed'
+
+/* A type's name is plain, as `nodes.type` is. Its schema describes the user's fields, so it is stored sealed. */
+const place = (userId: number, rowId?: number) => ({ userId, table: 'node_types', field: 'schema', rowId })
+const open = async (row: NodeType): Promise<NodeType> => ({ ...row, schema: await openValue(place(row.userId, row.id), row.schema) })
 
 export async function getNodeTypes(userId: number): Promise<NodeType[]> {
-  return getDb().select().from(nodeTypes).where(eq(nodeTypes.userId, userId)).all()
+  const out: NodeType[] = []
+  for (const row of await getDb().select().from(nodeTypes).where(eq(nodeTypes.userId, userId)).all()) out.push(await open(row))
+  return out
 }
 
 export async function getSchemaVersion(userId: number): Promise<number> {
@@ -16,11 +23,11 @@ export async function createNodeType(
   name: string,
   typeSchema: Record<string, unknown>,
 ): Promise<NodeType> {
-  return getDb()
+  return open(await getDb()
     .insert(nodeTypes)
-    .values({ userId, name, schema: typeSchema, isBuiltin: false })
+    .values({ userId, name, schema: await sealColumn(place(userId), typeSchema), isBuiltin: false })
     .returning()
-    .get()
+    .get())
 }
 
 export async function nodeTypeExists(userId: number, name: string): Promise<boolean> {
