@@ -69,6 +69,7 @@ export const TIPS: Tip[] = [
   { id: 'checklist', title: 'Checklists inside a to-do', body: 'Open a to-do and add checklist items for the small steps.', when: (c) => !real(c).some((t) => t.checklist.length) },
   { id: 'repeat', title: 'To-dos that come back', body: 'Set Repeat on a to-do: daily, weekdays or weekly. Finishing one brings the next.', when: (c) => !real(c).some((t) => t.repeats) },
   { id: 'reminder', title: 'A nudge at the right time', body: 'Set a reminder on a to-do or event, then turn notifications on in Settings.', action: { label: 'Open Settings', kind: 'go', to: 'settings' }, when: (c) => !real(c).some((t) => t.reminder || t.remindAt) },
+  { id: 'reminder-end', title: 'Timed to-dos ask at the end', body: 'A to-do with a time reminds you when its time is up. For a nudge at the start, open Remind and pick “When it starts”.', when: (c) => real(c).some((t) => t.time && !t.reminder) },
   { id: 'attended', title: 'Mark events as gone to', body: 'On a day’s events, tick Went, or say it was cancelled. Your week stays honest.', when: (c) => c.events > 0 },
   { id: 'plan', title: 'Let Tuck give things a time', body: 'The Plan button on Today gives everything left a time that fits around your events.' },
   { id: 'theme', title: 'Make it yours', body: 'Pick a theme in Settings, or choose any colour and the whole app follows.', action: { label: 'Open Settings', kind: 'go', to: 'settings' } },
