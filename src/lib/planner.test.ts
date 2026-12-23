@@ -218,9 +218,9 @@ test('a moved to-do keeps one time: the one shown today, else its own', async ()
 })
 
 test("planning tomorrow is not blocked by today's set times", async () => {
-  const today = await task('Now', { dueDate: TODAY, estimatedMinutes: 480 })
-  await time.setTaskTime(userId, today, TODAY, { time: '08:00', minutes: 480 })
+  const today = await task('Now', { dueDate: TODAY, estimatedMinutes: 1439 })
+  await time.setTaskTime(userId, today, TODAY, { time: '00:00', minutes: 1439 })
   await task('Tomorrow', { dueDate: day(1), estimatedMinutes: 30 })
   const run = await plan.replanDay(userId, day(1), at('08:00'))
-  assert.ok(run.placements[0].startTime < '16:00', run.placements[0].startTime)
+  assert.equal(run.scheduled, 1)
 })
