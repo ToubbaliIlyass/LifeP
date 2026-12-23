@@ -222,9 +222,10 @@ export class Outbox {
   }
 
   add(c: Change, answer?: (body: Record<string, unknown>) => void): Op {
-    const { ops } = this.snap
     const now = Date.now()
     const on = new Set(c.on)
+    // Something done to a thing the server refused: it is wanted, so making it is tried again first.
+    const ops = this.snap.ops.map((o) => (o.refused && o.local !== undefined && on.has(o.local) ? this.keep({ ...o, refused: undefined, next: 0 }) : o))
     const last = c.typed ? ops.findLast((o) => !o.acked && overlap(o.on, on)) : undefined
     if (last?.typed && last.path === c.path && this.untouched(last) && now - last.at < JOIN_MS) {
       const [a, b] = [last.show[0], c.show[0]]

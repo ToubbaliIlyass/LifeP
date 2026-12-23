@@ -272,3 +272,15 @@ test('moved to a list deleted elsewhere, the words typed with it are still saved
   assert.equal((await props(t.id))?.name, 'New words')
   assert.equal(b.snapshot().ops.some((o) => o.refused), false)
 })
+
+test('ticking one that was refused sends it again, and the tick after it', async () => {
+  const b = page()
+  const id = localId()
+  b.add({ ...edit(888_888, { title: 'Back again' }), again: { ...add('Back again'), on: [id], local: id, show: [{ k: 'addTodo', todo: { ...TODO, id, title: 'Back again' } }] } })
+  await settle(b)
+  assert.equal(b.snapshot().ops[0]?.refused, true)
+  b.add(edit(id, { done: true }, false))
+  await settle(b)
+  assert.deepEqual((await named('Back again')).map((n) => (n.properties as { status?: string }).status), ['done'])
+  assert.equal(waiting(b).length, 0)
+})
