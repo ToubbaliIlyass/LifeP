@@ -23,7 +23,7 @@ Someone who gets a copy of the database (a leak, a stolen backup, a database tok
 - **The device.** Changes waiting to be sent and drafts are kept in the browser's storage as plain text.
 - **Sign-in provider.** Supabase holds your name and email.
 - **Exports** (Settings, Data) are plain JSON.
-- **Older copies.** Backups and the database host's point-in-time history made before conversion stay readable until they expire.
+- **Older copies.** Free pages of the database file until it is rebuilt (step 4 below). Backups and the database host's point-in-time history made before conversion stay readable until they expire.
 - Someone who can *write* to the database can delete or swap rows as above, and roll a value back to an earlier one.
 
 ## Environment variables
@@ -69,6 +69,8 @@ npx tsx scripts/encrypt-data.ts --apply --backup <file>   # the backup must be u
 
    *Undo:* decrypt everything back, below.
 
+4. **Clear the leftover pages.** Overwriting a row does not erase its old bytes: after converting, the database file still holds pieces of the old plain text until it is rebuilt. Run `VACUUM` (then `PRAGMA wal_checkpoint(TRUNCATE)`) on the database. If the host does not allow that, take a new backup and restore it into a new database, point the app at it, and delete the old one once you are sure.
+
 The backup holds **plain text** for whatever was not yet encrypted. Once you are satisfied, delete it or keep it somewhere encrypted.
 
 ## Decrypting everything (full rollback)
@@ -96,7 +98,7 @@ This re-wraps the data keys; the values do not change. It therefore does **not**
 
 ## Restoring a backup
 
-`npx tsx scripts/backup-data.ts --restore <file> --yes` into a new, empty database, then point the app at it. It refuses a database that has rows. A backup taken after encryption needs the master key that was current then.
+From the project folder, `npx tsx scripts/backup-data.ts --restore <file> --yes` into a new, empty database (its tables are made for you), then point the app at it. It refuses a database that has rows. A backup taken after encryption needs the master key that was current then.
 
 ## For developers
 

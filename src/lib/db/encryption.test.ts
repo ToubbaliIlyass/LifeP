@@ -483,3 +483,14 @@ test('a damaged value stops a conversion, which writes nothing over it', async (
   assert.equal(await raw('nodes', 'properties', n.id), bad)
   await setRaw('nodes', 'properties', n.id, good)
 })
+
+// Last: it unlinks every user.
+test('the first sign-in claims the old row, name kept and email stored encrypted', async () => {
+  stage('write')
+  await client.execute('update users set auth_id = null')
+  const claimed = await users.claimFirstUser('first-sign-in', 'owner@example.com')
+  assert.equal(claimed!.email, 'owner@example.com')
+  assert.ok(sealedText(await raw('users', 'email', claimed!.id)))
+  assert.equal((await users.getUserByAuthId('first-sign-in'))!.name, claimed!.name)
+  assert.equal(await users.claimFirstUser('second', 'b@example.com'), undefined)
+})
