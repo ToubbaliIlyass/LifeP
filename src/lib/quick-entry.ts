@@ -1,6 +1,6 @@
 import { addDays, isDueOn } from '@/lib/date'
 import { toMinutes as toMin } from '@/lib/schedule'
-import { parseWhen, splitWhen } from '@/lib/jump-start'
+import { likelyHour, parseWhen, plainTimes, saysEarly, splitWhen } from '@/lib/jump-start'
 
 /**
  * Quick entry: a whole to-do or event in one line.
@@ -15,9 +15,9 @@ import { parseWhen, splitWhen } from '@/lib/jump-start'
  * clicking.
  *
  *   event: / todo:   what it is (also just "event" or "todo" first)
- *   do <day>         the day to do it            on <day> works too
+ *   do <day>         the day to do it            on <day> works too: friday, the 1st, 27/12, this weekend
  *   due <day>        the deadline                by <day> works too
- *   at <time>        the time                    3pm, 15:00, 9:30am
+ *   at <time>        the time                    3pm, 15:00, 9:30am; "at 3" is the afternoon, "at 03:00" is not
  *   from <t> till <t>  a start and an end             from 11:30am till 12:50pm, 9-10:30am, 9 to 5
  *   for <length>     how long                    45m, 1h, 1h30, 90 minutes, an hour
  *   #tag             a tag                       as many as you like
@@ -83,11 +83,16 @@ function lengthAt(words: string[], i: number): { minutes: number; used: number }
   return one ? { minutes: one, used: 1 } : null
 }
 
+/** What may follow "the 1st" and leave it a day: the next piece of the line. */
+const AFTER_DAY = /^(?:at|from|for|every|each|due|by|do|till|til|until|to|in|x\d+|[#!/@].*|\d.*)$/i
+
 /** The longest run of words from `i` (up to 4) that reads as a day. */
-function dayAt(words: string[], i: number, today: string, withTime = true): { when: string | null; evening: boolean; someday: boolean; time: string | null; used: number } | null {
+function dayAt(words: string[], i: number, today: string, early: boolean, withTime = true): { when: string | null; evening: boolean; someday: boolean; time: string | null; used: number } | null {
   for (let k = Math.min(4, words.length - i); k >= 1; k--) {
     const phrase = words.slice(i, i + k).map(clean).join(' ')
-    const g = parseWhen(phrase, today)
+    // "on the 1st" is a day; "on the 2nd floor" is a place.
+    if (/^the \d+\S*$/.test(phrase) && words[i + k] && !AFTER_DAY.test(words[i + k])) continue
+    const g = parseWhen(phrase, today, early)
     // A deadline is a day, not a time: "due fri at 9am" leaves "at 9am" to be the to-do's time.
     if (g && !withTime && g.reminder) continue
     if (g) return { when: g.someday ? null : g.when, evening: g.evening, someday: g.someday, time: g.reminder, used: k }
@@ -95,8 +100,8 @@ function dayAt(words: string[], i: number, today: string, withTime = true): { wh
   return null
 }
 
-/** A time from `i`: "3pm", "3 pm", "15:00", "9:30am". */
-function timeAt(words: string[], i: number): { time: string; used: number; meridiem: boolean; marked: boolean } | null {
+/** A time from `i`: "3pm", "3 pm", "15:00", "9:30am". `time` is what is most likely meant ("3" is 15:00), `literal` what was written. */
+function timeAt(words: string[], i: number, early = false): { time: string; literal: string; used: number; meridiem: boolean; marked: boolean } | null {
   for (const k of [2, 1]) {
     if (i + k > words.length) continue
     const phrase = words.slice(i, i + k).map(clean).join('')
@@ -107,7 +112,7 @@ function timeAt(words: string[], i: number): { time: string; used: number; merid
     if (h > 23 || min > 59) continue
     if (m[3]?.startsWith('p') && h < 12) h += 12
     if (m[3]?.startsWith('a') && h === 12) h = 0
-    return { time: `${pad(h)}:${pad(min)}`, used: k, meridiem: !!m[3], marked: !!(m[2] || m[3]) }
+    return { time: `${pad(m[3] ? h : likelyHour(m[1], early))}:${pad(min)}`, literal: `${pad(h)}:${pad(min)}`, used: k, meridiem: !!m[3], marked: !!(m[2] || m[3]) }
   }
   return null
 }
@@ -127,20 +132,31 @@ function rangeMinutes(start: string, end: string, endMeridiem: boolean): { end: 
   return { end: clock, minutes: to - from }
 }
 
+/**
+ * A range from its start read as most likely meant: "2 to 4" is the afternoon.
+ * When that leaves no sensible range ("6 to 2", "5 to 7am"), as written.
+ */
+function rangeFrom(start: string, literal: string, end: string, endMeridiem: boolean): { start: string; end: string; minutes: number } | null {
+  const likely = rangeMinutes(start, end, endMeridiem)
+  if (likely && (start === literal || likely.end !== '00:00')) return { start, ...likely }
+  const written = rangeMinutes(literal, end, endMeridiem)
+  return written ? { start: literal, ...written } : null
+}
+
 /** "11:30am-12:50pm", "9-10:30am": one word holding both ends, with a sign it is a time. */
-function rangeWord(w: string): { start: string; end: string; startMeridiem: boolean; endMeridiem: boolean } | null {
+function rangeWord(w: string, early: boolean): { start: string; end: string; minutes: number } | null {
   const m = clean(w).match(/^(\d{1,2}(?::\d{2})?(?:am|pm|a|p)?)[-–—](\d{1,2}(?::\d{2})?(?:am|pm|a|p)?)$/)
   if (!m) return null
-  const a = timeAt([m[1]], 0)
+  const a = timeAt([m[1]], 0, early)
   const b = timeAt([m[2]], 0)
   if (!a || !b || (!a.marked && !b.marked)) return null
   // "9-10:30am": the start takes the end's half of the day when it fits.
-  let start = a.time
+  let start = b.meridiem ? a.literal : a.time
   if (!a.meridiem && b.meridiem) {
     const shifted = toMin(start) + (/pm?$/.test(m[2]) && Number(start.slice(0, 2)) < 12 ? 720 : 0)
     if (shifted < toMin(b.time)) start = `${pad(Math.floor(shifted / 60))}:${pad(shifted % 60)}`
   }
-  return { start, end: b.time, startMeridiem: a.meridiem, endMeridiem: b.meridiem }
+  return rangeFrom(start, b.meridiem ? start : a.literal, b.literal, b.meridiem)
 }
 
 /** "day", "weekday(s)", "week", "mon", "tue and thu", "mon, wed, fri". */
@@ -181,7 +197,10 @@ function nthOccurrence(from: string, n: number, repeats: NonNullable<Entry['repe
 }
 
 export function parseEntry(input: string, today: string): Entry | null {
-  let words = input.trim().split(/\s+/).filter(Boolean)
+  const line = plainTimes(input.trim().replace(/\s+/g, ' '))
+  /** A line about the morning: its bare hours are not moved to the afternoon. */
+  const early = saysEarly(line)
+  let words = line.split(/\s+/).filter(Boolean)
   if (!words.length) return null
 
   const e: Entry = {
@@ -198,6 +217,8 @@ export function parseEntry(input: string, today: string): Entry | null {
   let count: number | null = null
   /** Whether the time came after "from", so a bare number can be where it ends. */
   let fromStart = false
+  /** The start exactly as written, for a range that only makes sense that way. */
+  let written: string | null = null
   const rest: string[] = []
   for (let i = 0; i < words.length; i++) {
     const raw = words[i]
@@ -213,40 +234,37 @@ export function parseEntry(input: string, today: string): Entry | null {
     if (/^\d+$/.test(w) && /^times?$/.test(clean(next ?? '')) && e.repeats) { count = Number(w); i++; continue }
 
     // "11:30am-12:50pm" in one word.
-    const span = !e.time ? rangeWord(w) : null
-    if (span) {
-      const r = rangeMinutes(span.start, span.end, span.endMeridiem)
-      if (r) { e.time = span.start; e.endTime = r.end; e.minutes = r.minutes; continue }
-    }
+    const span = !e.time ? rangeWord(w, early) : null
+    if (span) { e.time = span.start; e.endTime = span.end; e.minutes = span.minutes; continue }
 
     // "from 11:30am till 12:50pm", "at 9 to 10:30": an end for the time just read.
     if ((w === 'till' || w === 'til' || w === 'until' || w === 'to' || w === '-' || w === '–') && next && e.time && !e.endTime) {
       const t = timeAt(words, i + 1)
       if (t && (t.marked || fromStart || w !== 'to')) {
-        const r = rangeMinutes(e.time, t.time, t.meridiem)
-        if (r) { e.endTime = r.end; e.minutes = r.minutes; i += t.used; continue }
+        const r = rangeFrom(e.time, written ?? e.time, t.literal, t.meridiem)
+        if (r) { e.time = r.start; e.endTime = r.end; e.minutes = r.minutes; i += t.used; continue }
       }
     }
 
     // "ending on dec 11", "through dec 11": when a repeat stops. Only before a day, so "the ending of the book" stays.
     if ((w === 'ending' || w === 'ends' || w === 'end' || w === 'till' || w === 'til' || w === 'through' || w === 'thru') && next) {
       const skip = /^(on|the|by)$/i.test(clean(next)) ? 1 : 0
-      const d = dayAt(words, i + 1 + skip, today, false)
+      const d = dayAt(words, i + 1 + skip, today, early, false)
       if (d?.when) { e.until = d.when; i += d.used + skip; continue }
     }
 
     if ((w === 'due' || w === 'by' || w === 'deadline') && next) {
-      const d = dayAt(words, i + 1, today, false)
+      const d = dayAt(words, i + 1, today, early, false)
       if (d?.when) { e.deadline = d.when; i += d.used; continue }
     }
     // "from 11:30am …": a time, not a day. A bare number counts only when an end follows ("from 9 to 5").
     if (w === 'from' && next && !e.time) {
-      const t = timeAt(words, i + 1)
+      const t = timeAt(words, i + 1, early)
       const after = clean(words[i + 1 + (t?.used ?? 0)] ?? '')
-      if (t && (t.marked || /^(till|til|until|to|-|–)$/.test(after))) { e.time = t.time; fromStart = true; i += t.used; continue }
+      if (t && (t.marked || /^(till|til|until|to|-|–)$/.test(after))) { e.time = t.time; written = t.literal; fromStart = true; i += t.used; continue }
     }
     if ((w === 'do' || w === 'on' || w === 'starting' || w === 'from') && next) {
-      const d = dayAt(words, i + 1, today)
+      const d = dayAt(words, i + 1, today, early)
       if (d) {
         e.when = d.when; e.evening = d.evening; e.someday = d.someday
         if (d.time) e.time = d.time
@@ -255,12 +273,12 @@ export function parseEntry(input: string, today: string): Entry | null {
       }
     }
     if (w === 'until' && next) {
-      const d = dayAt(words, i + 1, today, false)
+      const d = dayAt(words, i + 1, today, early, false)
       if (d?.when) { e.until = d.when; i += d.used; continue }
     }
     if (w === 'at' && next) {
-      const t = timeAt(words, i + 1)
-      if (t) { e.time = t.time; i += t.used; continue }
+      const t = timeAt(words, i + 1, early)
+      if (t) { e.time = t.time; written = t.literal; i += t.used; continue }
     }
     if (w === 'for' && next) {
       const l = lengthAt(words, i + 1)
@@ -281,7 +299,7 @@ export function parseEntry(input: string, today: string): Entry | null {
 
   // A day said plainly at the end, as before: "call the bank tomorrow 3pm".
   let title = rest.join(' ')
-  const tail = splitWhen(title, today)
+  const tail = splitWhen(title, today, early)
   if (tail) {
     title = tail.title
     if (!e.when && !e.someday) { e.when = tail.guess.someday ? null : tail.guess.when; e.evening = tail.guess.evening; e.someday = tail.guess.someday }

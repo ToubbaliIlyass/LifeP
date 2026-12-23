@@ -1,6 +1,7 @@
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
 import { getEdges, getNodes } from '@/lib/graph/queries'
 import { containerOf } from '@/lib/todos'
+import { clockFor } from '@/lib/clock-server'
 import { archivedOf, monthOf } from '@/lib/archive'
 import { markRestored } from '@/lib/archive-server'
 
@@ -16,10 +17,12 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as { ids?: unknown; month?: unknown }
   const [nodes, edges] = await Promise.all([getNodes(user.id), getEdges(user.id)])
   const archived = archivedOf(nodes)
+  // The same months the list was drawn with (../route.ts).
+  const zone = (await clockFor(user.id, null)).zone
   const inArchive = new Map(archived.map((n) => [n.id, n]))
 
   const wanted = new Set<number>()
-  if (typeof body.month === 'string') for (const n of archived) if (monthOf(n) === body.month) wanted.add(n.id)
+  if (typeof body.month === 'string') for (const n of archived) if (monthOf(n, zone) === body.month) wanted.add(n.id)
   if (Array.isArray(body.ids)) for (const id of body.ids) if (typeof id === 'number' && inArchive.has(id)) wanted.add(id)
   if (wanted.size === 0) return Response.json({ error: 'Nothing in the archive matches that.' }, { status: 400 })
 

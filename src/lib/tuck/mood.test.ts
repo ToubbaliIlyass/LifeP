@@ -22,7 +22,7 @@ test('a to-do that has sat for a week is offered help, not blame', () => {
 test('the rest is quiet: greetings, nudges and "all clear" are not cards any more', () => {
   const calm = [todo({ id: 1, done: true, doneAt: at(9).toISOString() }), todo({ id: 2 })]
   for (const hour of [2, 8, 15, 23]) assert.equal(pickMood({ ...base, now: at(hour), todos: calm }), null, `${hour}:00`)
-  assert.equal(pickMood({ ...base, now: at(14, 10), todos: [todo({ time: '14:30' })] }), null, 'what is coming up is the Now card')
+  assert.equal(pickMood({ ...base, now: at(14, 10), todos: [todo({ time: '14:30' })] }), null, 'what is coming up is the now line')
   assert.equal(pickMood({ ...base, now: at(14), todos: [todo({ done: true, doneAt: at(9).toISOString() })] }), null)
 })
 

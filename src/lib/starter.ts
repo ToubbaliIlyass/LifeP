@@ -6,7 +6,7 @@ import { createEdge, createNode, getNodes } from '@/lib/graph/queries'
  * What someone sees on a new account is not an empty app but one project
  * whose to-dos are the things worth trying first, each saying where to find
  * it. Ticking them off is learning the app. The first few are for today so
- * the Now card has something real to offer; the rest wait in the project.
+ * Today has something real on it; the rest wait in the project.
  *
  * Written once: the Project carries `starter: true`, so running setup again
  * (or skipping it twice) never adds a second copy. It is an ordinary project

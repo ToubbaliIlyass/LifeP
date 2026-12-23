@@ -68,7 +68,8 @@ export function QuickFind({ initial, onClose, onNavigate }: {
         })
       }
     }
-    for (const tag of [...new Set(todos.flatMap((t) => t.tags))].sort()) {
+    const projectTags = lists.flatMap((l) => (l.kind === 'project' && !l.done ? l.tags : []))
+    for (const tag of [...new Set([...todos.flatMap((t) => t.tags), ...projectTags])].sort()) {
       if (has(tag)) out.push({ kind: 'tag', key: `#${tag}`, label: tag, go: `tag:${tag}` })
     }
     if (!tagOnly) {

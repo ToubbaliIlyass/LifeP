@@ -183,6 +183,10 @@ export function ToolActivity({ part, onReviewProposals, onOpenDay }: ToolActivit
         </Row>
       )
     }
+    // Nothing was made: it was on the list already.
+    if ((part.output as { deduplicated?: boolean } | undefined)?.deduplicated) {
+      return <Row icon={<Plus className={ICON} />} faint>Already there{n ? ` — ${n}` : ''}</Row>
+    }
     return (
       <Row icon={<Plus className={ICON} />}>
         {pending ? 'Adding…' : `Added ${input.type ?? 'node'}${n ? ` — ${n}` : ''}`}

@@ -1,14 +1,14 @@
 import { applyReminderChanges } from '@/lib/reminders'
 import { nowFor } from '@/lib/reminders-server'
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
-import { getNodeById, updateNode } from '@/lib/graph/queries'
+import { getNodeById, patchNode } from '@/lib/graph/queries'
 import { relink } from '@/lib/graph/relink'
 import { doneDatesOf, prayerKeyOf, withPrayerDone } from '@/lib/prayers'
 import { blockStartFor, forgetDone, recordDone, seriesOf } from '@/lib/availability'
 import { clockFor } from '@/lib/clock-server'
 import { recurrenceFor } from '@/lib/todos'
 import { setTaskStatus } from '@/lib/tasks'
-import { moveTaskTime, setTaskTime } from '@/lib/task-time'
+import { hasSlotOn, moveTaskTime, setTaskTime } from '@/lib/task-time'
 import { isAreaColor, isAreaIcon } from '@/lib/area-style'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -30,7 +30,7 @@ function put(props: Record<string, unknown>, key: string, value: unknown) {
  *
  * Body, all optional: { title, notes, when, evening, someday, deadline,
  *   repeats, repeatDays, reminder, time, minutes, tags, checklist, sessions, order, listId, headingId,
- *   headings, areaId, done }
+ *   headings, areaId, done, at } — `at` is the moment it was ticked, when that is not now.
  */
 export async function PATCH(
   request: Request,
@@ -60,7 +60,11 @@ export async function PATCH(
   if (typeof body.title === 'string') props.name = body.title.trim().slice(0, 300)
   if (typeof body.notes === 'string') put(props, isList ? 'description' : 'notes', body.notes)
   if (typeof body.order === 'number') props.order = body.order
-  if (Array.isArray(body.tags)) put(props, 'tags', body.tags.length ? body.tags : null)
+  // Not an area: one that was a project keeps its tags stored, untouched.
+  if (Array.isArray(body.tags) && node.type !== 'Goal') {
+    const tags = body.tags.filter((t): t is string => typeof t === 'string' && !!t.trim())
+    put(props, 'tags', tags.length ? tags : null)
+  }
 
   // A to-do: when it reminds you. See src/lib/reminders.ts.
   if (node.type === 'Task') applyReminderChanges(props, body, await nowFor(user.id, body))
@@ -119,15 +123,21 @@ export async function PATCH(
     }
   }
 
-  await updateNode(user.id, id, props)
+  const written = await patchNode(user.id, node, props)
 
   // The clock, after the day is settled: a moved day takes its time along.
   if (node.type === 'Task') {
     const dayNow = typeof props.dueDate === 'string' ? props.dueDate : null
-    if (dayBefore && dayBefore !== dayNow) await moveTaskTime(user.id, id, dayBefore, dayNow)
+    const moved = day(body.when) !== undefined || body.someday === true
+    if (moved) await moveTaskTime(user.id, id, dayBefore, dayNow, clock.date)
     const time = body.time === null ? null : typeof body.time === 'string' && /^\d{2}:\d{2}$/.test(body.time) ? body.time : undefined
-    if (dayNow && (time !== undefined || typeof body.minutes === 'number')) {
-      await setTaskTime(user.id, id, dayNow, { time, minutes: typeof body.minutes === 'number' ? body.minutes : (props.estimatedMinutes as number | undefined) ?? null })
+    // The time on screen may be today's slot on an overdue or undated to-do: that is the one edited. A time
+    // newly given to an overdue one is today's too, since on a day gone by it would never be seen or ring.
+    const onToday = !moved && dayNow !== clock.date
+      && ((!!time && !!dayNow && dayNow < clock.date) || await hasSlotOn(user.id, id, clock.date))
+    const on = onToday ? clock.date : dayNow
+    if (on && (time !== undefined || typeof body.minutes === 'number')) {
+      await setTaskTime(user.id, id, on, { time, minutes: typeof body.minutes === 'number' ? body.minutes : (props.estimatedMinutes as number | undefined) ?? null })
     }
   }
 
@@ -146,26 +156,33 @@ export async function PATCH(
   let spawned: { id: number } | null = null
   if (node.type === 'Task' && typeof body.done === 'boolean') {
     let wasDone: boolean
+    // Ticked offline, it may arrive much later: it was done when it was ticked.
+    const at = typeof body.at === 'string' ? Date.parse(body.at) : NaN
+    const then = at <= Date.now() && at > Date.now() - 30 * 86_400_000 ? new Date(at) : new Date()
+    const ticked = await clockFor(user.id, body.tz, then)
     if (prayer) {
-      wasDone = doneDatesOf(props).includes(clock.date)
-      props.doneDates = withPrayerDone(props, clock.date, body.done)
-      await updateNode(user.id, id, props)
+      wasDone = doneDatesOf(props).includes(ticked.date)
+      props.doneDates = withPrayerDone(props, ticked.date, body.done)
+      await patchNode(user.id, written, props)
     } else {
-      const change = await setTaskStatus(user.id, id, body.done ? 'done' : 'todo')
+      const change = await setTaskStatus(user.id, id, body.done ? 'done' : 'todo', clock.date)
       spawned = change?.spawned ?? null
+      if (change && body.done && change.previous !== 'done') await patchNode(user.id, change.task, { ...(change.task.properties as Record<string, unknown>), completedAt: then.toISOString() })
       wasDone = change?.previous === 'done'
       if (!change) wasDone = body.done
     }
     // When it actually got done is what the planner learns from, and what
     // the to-do's rhythm shows — see recordDone.
     if (body.done !== wasDone) {
-      const tick = { itemType: 'Task', itemId: seriesOf(node), sourceId: id, date: clock.date }
+      const tick = { itemType: 'Task', itemId: seriesOf(node), sourceId: id, date: ticked.date }
       if (body.done) {
         await recordDone(user.id, {
           ...tick,
           name: typeof props.name === 'string' ? props.name : `Task #${id}`,
-          minute: clock.minutes,
-          plannedMinute: prayer ? null : await blockStartFor(user.id, id, typeof props.dueDate === 'string' ? props.dueDate : clock.date),
+          minute: ticked.minutes,
+          // Today's slot if it had one, else its own day's.
+          plannedMinute: prayer ? null : await blockStartFor(user.id, id, ticked.date)
+            ?? (typeof props.dueDate === 'string' ? await blockStartFor(user.id, id, props.dueDate) : null),
         })
       } else {
         await forgetDone(user.id, tick)

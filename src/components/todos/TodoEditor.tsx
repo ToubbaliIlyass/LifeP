@@ -9,6 +9,7 @@ import { lead } from '@/lib/reminders'
 import { EVENING_TONE, SOMEDAY_TONE, TodoCheck } from './parts'
 import { RhythmCard } from './Rhythm'
 import { BTN_PRIMARY } from '@/components/ui/buttons'
+import { TagInput } from '@/components/todos/TagInput'
 
 export type PopKind = 'when' | 'time' | 'deadline' | 'move' | 'repeat' | 'remind'
 
@@ -167,14 +168,6 @@ export function TodoEditor({
     e.preventDefault()
     const items = lines.map((text) => ({ id: newId(), text, done: false }))
     setChecklist([...todo.checklist.slice(0, after), ...items, ...todo.checklist.slice(after)])
-  }
-
-  function addTags(raw: string) {
-    const next = [...todo.tags]
-    for (const tag of raw.split(/[,\s]+/).map((s) => s.replace(/^#/, '').trim()).filter(Boolean)) {
-      if (!next.includes(tag)) next.push(tag)
-    }
-    if (next.length !== todo.tags.length) onPatch({ tags: next })
   }
 
   let when = <><CalendarDays className="w-[15px] h-[15px]" /><span className="truncate">When</span></>
@@ -345,36 +338,7 @@ export function TodoEditor({
           </ul>
         )}
 
-        {!isEvent && <div className={`flex flex-wrap items-center gap-1.5 mt-2.5 ${lean ? 'max-md:hidden' : ''}`}>
-          {todo.tags.map((tag) => (
-            <span key={tag} className="inline-flex items-center gap-0.5 text-[length:calc(12.5px*var(--ts))] max-md:text-[length:calc(14px*var(--ts))] bg-foreground/[0.05] text-muted-foreground rounded-md pl-2 pr-[3px] py-0.5 max-md:py-1">
-              #{tag}
-              <button
-                type="button"
-                aria-label={`Remove tag ${tag}`}
-                onClick={() => onPatch({ tags: todo.tags.filter((t) => t !== tag) })}
-                className="grid place-items-center w-[18px] h-[18px] max-md:w-8 max-md:h-8 rounded text-muted-foreground/60 hover:text-foreground"
-              >
-                <X className="w-[11px] h-[11px]" />
-              </button>
-            </span>
-          ))}
-          <input
-            placeholder={todo.tags.length ? 'Add tag' : 'Add tags'}
-            aria-label="Add tag"
-            onKeyDown={(e) => {
-              const el = e.currentTarget
-              if (e.key === 'Enter' || e.key === ',') {
-                e.preventDefault()
-                if (el.value.trim()) { addTags(el.value); el.value = '' }
-              } else if (e.key === 'Backspace' && !el.value && todo.tags.length) {
-                onPatch({ tags: todo.tags.slice(0, -1) })
-              }
-            }}
-            onBlur={(e) => { if (e.currentTarget.value.trim()) { addTags(e.currentTarget.value); e.currentTarget.value = '' } }}
-            className="flex-1 min-w-[90px] bg-transparent outline-none text-[length:calc(13px*var(--ts))] max-md:text-[length:calc(16px*var(--ts))] py-0.5 max-md:py-1.5 placeholder:text-muted-foreground/50"
-          />
-        </div>}
+        {!isEvent && <TagInput tags={todo.tags} onChange={(tags) => onPatch({ tags })} className={`mt-2.5 ${lean ? 'max-md:hidden' : ''}`} />}
 
         {/* Something that comes back has a rhythm worth seeing; a one-off has one tick. */}
         {!isDraft && isTask && !!todo.repeats && !todo.prayerKey && (

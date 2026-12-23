@@ -1,5 +1,5 @@
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
-import { getNodeById, getNodes, updateNode } from '@/lib/graph/queries'
+import { getNodeById, getNodes, patchNode } from '@/lib/graph/queries'
 import { seriesOf } from '@/lib/availability'
 import { answersOf, learnedMinutes, worthChanging } from '@/lib/how-long'
 
@@ -26,7 +26,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!node || node.type !== 'Task') return Response.json({ error: 'Not found' }, { status: 404 })
   const props = (node.properties ?? {}) as Record<string, unknown>
   if (props.status !== 'done') return Response.json({ error: 'Only a finished to-do is asked about' }, { status: 409 })
-  await updateNode(user.id, id, { ...props, took: minutes, tookAt: new Date().toISOString() })
+  await patchNode(user.id, node, { ...props, took: minutes, tookAt: new Date().toISOString() })
 
   // Every round of it, this one with its new answer.
   const series = seriesOf(node)
@@ -42,7 +42,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (p.status === 'done') continue
     const planned = typeof p.estimatedMinutes === 'number' && p.estimatedMinutes > 0 ? p.estimatedMinutes : null
     if (!worthChanging(learned, planned)) continue
-    await updateNode(user.id, n.id, { ...p, estimatedMinutes: learned })
+    await patchNode(user.id, n, { ...p, estimatedMinutes: learned })
     changed = true
   }
   return Response.json({ ok: true, learned: changed ? learned : null })

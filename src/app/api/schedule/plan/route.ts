@@ -1,5 +1,5 @@
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
-import { replanDay } from '@/lib/schedule-day'
+import { replanDay, undoPlan, type Slot } from '@/lib/schedule-day'
 import { readSettings } from '@/lib/settings'
 import { clockIn, zoneFor } from '@/lib/clock'
 
@@ -28,5 +28,22 @@ export async function POST(request: Request) {
   }
 
   const result = await replanDay(user.id, date, clock)
-  return Response.json({ ok: true, ...result, scheduled: result.placements.length })
+  return Response.json({ ok: true, ...result })
+}
+
+const HHMM = /^\d{2}:\d{2}$/
+const ids = (v: unknown) => (Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n)) : [])
+
+/** Undo of one Plan run. Body: { date, added, removed }, as POST answered them. */
+export async function DELETE(request: Request) {
+  const user = await getCurrentUser()
+  if (!user) return unauthorized()
+
+  const body = (await request.json().catch(() => ({}))) as { date?: string; added?: unknown; removed?: unknown }
+  if (typeof body.date !== 'string' || !DATE.test(body.date)) return Response.json({ error: 'Invalid date' }, { status: 400 })
+  const removed: Slot[] = (Array.isArray(body.removed) ? (body.removed as Partial<Slot>[]) : [])
+    .filter((s) => HHMM.test(String(s?.startTime)) && HHMM.test(String(s?.endTime)))
+    .map((s) => ({ startTime: s.startTime!, endTime: s.endTime!, taskIds: ids(s.taskIds) }))
+  await undoPlan(user.id, body.date, { added: ids(body.added), removed })
+  return Response.json({ ok: true })
 }

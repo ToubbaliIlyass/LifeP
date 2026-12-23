@@ -87,3 +87,13 @@ test('links that are not about membership are left alone', () => {
   const plan = planConversion(area, 'project', [area, block, idea], edges)!
   assert.deepEqual(plan.dropEdges, [])
 })
+
+test('a project’s tags stay stored while it is an area, and are its own again after', () => {
+  const p = node('Project', { name: 'Thesis', status: 'active', tags: ['school'] })
+  const tagsIn = (n: typeof p) => buildTodos({ date: '2026-11-01', nodes: [n], edges: [] }).lists[0].tags
+  const toArea = planConversion(p, 'area', [p], [])!
+  const area = { ...p, type: toArea.type, properties: toArea.properties }
+  assert.deepEqual([tagsIn(p), tagsIn(area)], [['school'], []])
+  const back = planConversion(area, 'project', [area], [])!
+  assert.deepEqual(tagsIn({ ...area, type: back.type, properties: back.properties }), ['school'])
+})

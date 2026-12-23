@@ -22,7 +22,9 @@ import { todayStr } from '@/lib/date'
 import { notifyDataChanged } from '@/lib/dataSignal'
 import { safeGet, safeSet } from '@/lib/storage'
 import { applyTheme, applyMode, storedMode, storedTheme } from '@/lib/themes'
-import { setClockZone } from '@/lib/wallclock'
+import { instantNow, noteServerTime, setClockZone, startSample } from '@/lib/wallclock'
+import { reportZone } from '@/lib/zone-report'
+import { keepPushRegistered } from '@/lib/push'
 import { PROPOSAL_NEW } from '@/lib/tuck/events'
 
 /*
@@ -144,14 +146,19 @@ export default function Home() {
   }, [])
 
   useEffect(() => {
-    fetch('/api/settings')
-      .then((r) => (r.ok ? r.json() : null))
+    const sent = startSample()
+    // The app waits for this to open: on a dead connection, not for long.
+    fetch('/api/settings', { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+      .then((r) => { noteServerTime(r, sent); return r.ok ? r.json() : null })
       .then((d: { settings: Settings } | null) => {
         if (!d) return
         // The clock the screen reads: a zone pinned in Settings wins over the
-        // browser's own, which can be stale — see src/lib/wallclock.ts.
+        // browser's own — see src/lib/wallclock.ts.
         setClockZone(d.settings.timeZoneOverride ?? null)
         setSettings(d.settings)
+        // Only the zone is taken from the answer: the rest may have been changed here since.
+        void reportZone(d.settings).then((s) => { if (s) setSettings((cur) => (cur ? { ...cur, timeZone: s.timeZone } : cur)) }).catch(() => {})
+        void keepPushRegistered().catch(() => {})
         // Palette and mode are already on the page from the pre-paint script;
         // this only corrects them when the database disagrees, which happens
         // the first time a device loads a choice made somewhere else.
@@ -170,8 +177,10 @@ export default function Home() {
   // The count at the last look: a rise after the first look is a new proposal, which Tuck mentions.
   const lastCount = useRef<number | null>(null)
   const refreshCount = useCallback(() => {
-    fetch('/api/proposals')
-      .then((r) => r.json())
+    // Asked every few seconds anyway, so it is also what notices the device's clock being moved.
+    const sent = startSample()
+    fetch('/api/proposals', { cache: 'no-store', signal: AbortSignal.timeout(8_000) })
+      .then((r) => { noteServerTime(r, sent); return r.json() })
       .then(({ proposals }: { proposals: unknown[] }) => {
         if (lastCount.current !== null && proposals.length > lastCount.current) window.dispatchEvent(new Event(PROPOSAL_NEW))
         lastCount.current = proposals.length
@@ -307,7 +316,7 @@ export default function Home() {
               onOpenMenu={() => setMobileNavOpen(true)}
               onQuickFind={(initial) => setFinding(initial)}
               dock={<TodayAssistant dock onNavigate={select} />}
-              banner={view === 'today' ? (timetable) => <TodayCards date={todayStr()} timetable={timetable} /> : undefined}
+              banner={view === 'today' ? (timetable, shows) => <TodayCards date={todayStr()} timetable={timetable} shows={shows} /> : undefined}
             />
           </>
         )}
@@ -344,7 +353,7 @@ export default function Home() {
                   const res = await fetch('/api/settings', {
                     method: 'PATCH',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ onboarding: { completed: true, completedAt: new Date().toISOString() } }),
+                    body: JSON.stringify({ onboarding: { completed: true, completedAt: instantNow().toISOString() } }),
                   })
                   if (res.ok) d = (await res.json()) as { settings: Settings }
                 }

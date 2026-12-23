@@ -15,7 +15,7 @@
  */
 
 import { activeDaysOf } from '@/lib/week-reflection'
-import { localDateStr } from '@/lib/date'
+import { dayOf, localDateStr } from '@/lib/date'
 import { daysBetween, isToday } from '@/lib/todo-views'
 import type { DayEvent, Todo, TodoList } from '@/lib/todos'
 import { inDoneList } from '@/lib/todo-views'
@@ -60,7 +60,7 @@ export function dayFacts(i: MoodInput): DayFacts {
   const today = localDateStr(i.now)
   const live = i.todos.filter((t) => !t.prayerKey && !inDoneList(t, i.lists))
   const open = live.filter((t) => !t.done && isToday(t, today, i.lists))
-  const doneToday = live.filter((t) => t.done && t.doneAt && localDateStr(new Date(t.doneAt)) === today).length
+  const doneToday = live.filter((t) => t.done && t.doneAt && dayOf(t.doneAt) === today).length
   const todays = i.events.filter((e) => e.date === localDateStr(i.now))
   const openEvents = todays.filter((e) => !e.status).length
   const settledEvents = todays.length - openEvents
@@ -74,7 +74,7 @@ export function dayFacts(i: MoodInput): DayFacts {
  * The one thing worth a card on Today besides the day's own: a to-do that has
  * sat for a week, offered help rather than blame. Everything else Tuck used
  * to say here (greetings, "all clear", a nudge for what is about to start)
- * repeated the Now card, the empty state or the week card, and is gone; see
+ * repeated the now line, the empty state or the week card, and is gone; see
  * src/lib/today-card.ts for what is shown and in what order.
  */
 export function pickMood(i: MoodInput): Mood | null {

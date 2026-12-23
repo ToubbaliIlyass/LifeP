@@ -16,6 +16,19 @@ live site.
   a scheduled job calls `/api/reminders/dispatch`, which sends whatever is
   due on each person's own clock and records it on the item so it is never
   sent twice (`src/lib/push-server.ts`).
+- A to-do with a time reminds **when its time is up**, on purpose: that is
+  when "Done" can be true. A reminder at the start is set by hand.
+- **When a send fails for the moment** (no answer, 429, a 5xx) it is kept on
+  that device's node and tried again each minute, there only. A phone that is
+  off gets an automatic or "in 10 minutes" reminder up to 1 hour late, one set
+  by hand or the morning summary up to 4 hours; after that it is dropped. If
+  the job itself stops, reminders set by hand up to an hour old still go out
+  when it returns, automatic ones up to 15 minutes old.
+- **Each load of the app** tells the server again about a device that has
+  reminders on, so one the server lost ("Start over" deletes it) comes back.
+- **The person's own clock** is the zone pinned in Settings, else the one
+  their device saved on load (`src/lib/zone-report.ts`), with offsets from
+  `src/lib/zone-offset.ts`, which is right even on a server with old zone data.
 - The notification has **Done** and **Snooze 10 min** buttons where the
   platform supports them (Mac and Android; iPhone shows it without
   buttons). The service worker (`public/sw.js`) acts on them directly.

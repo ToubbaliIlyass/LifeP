@@ -18,7 +18,7 @@ import { pickMood, type Mood, type MoodInput } from '@/lib/tuck/mood'
  *
  * What was dropped: the hello, the morning and "nothing is due, sleeping"
  * lines, the rhythm line (the week card has the same count), the "coming up"
- * nudge (the Now card is that), and "all clear" (the empty state is that).
+ * nudge (the now line is that), and "all clear" (the empty state is that).
  * A message put away stays away for its day, or its week for the week.
  */
 

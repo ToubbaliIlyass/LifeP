@@ -1,62 +1,50 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { liveSync } from '@/lib/live-sync'
 
 /** How often to ask while the app is on screen. */
 const EVERY_MS = 5_000
 
+const WAKE = ['focus', 'online', 'pageshow'] as const
+
+/** Runs `fn` whenever the app comes back: into view, online, or out of a phone's freezer. */
+export function onWake(fn: () => void): () => void {
+  document.addEventListener('visibilitychange', fn)
+  document.addEventListener('resume', fn)
+  for (const e of WAKE) window.addEventListener(e, fn)
+  return () => {
+    document.removeEventListener('visibilitychange', fn)
+    document.removeEventListener('resume', fn)
+    for (const e of WAKE) window.removeEventListener(e, fn)
+  }
+}
+
 /**
- * Keeps what is on screen in step with what is in the database, whichever
- * device changed it.
- *
- * Asks /api/sync for a fingerprint every few seconds while the page is
- * visible — and straight away when it comes back into view, regains focus or
- * comes back online — and calls `onChange` when the fingerprint moves. A
- * hidden tab asks nothing. The first answer only sets the baseline: what is
- * on screen was just loaded.
+ * Keeps what is on screen in step with the database, whichever device changed
+ * it (the rules are in src/lib/live-sync.ts). `load` puts the lists on screen
+ * and answers with their version; the first one given is kept. `session` hears
+ * whether the user is still signed in. A hidden tab asks nothing. Returns a way to
+ * load now.
  */
-export function useLiveSync(onChange: () => void) {
-  const last = useRef<string | null>(null)
-  const cb = useRef(onChange)
-  useEffect(() => { cb.current = onChange }, [onChange])
+export function useLiveSync(load: (signal: AbortSignal) => Promise<string>, session: (signedIn: boolean) => void): () => void {
+  const [sync] = useState(() => liveSync({
+    version: async (signal) => {
+      const res = await fetch('/api/sync', { cache: 'no-store', signal })
+      session(res.status !== 401)
+      if (!res.ok) throw new Error(String(res.status))
+      return ((await res.json()) as { v: string }).v
+    },
+    load,
+    visible: () => document.visibilityState === 'visible',
+  }))
 
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null
-    let inFlight = false
-    let stopped = false
+    void sync.reload()
+    const id = setInterval(() => void sync.check(), EVERY_MS)
+    const off = onWake(sync.wake)
+    return () => { clearInterval(id); off() }
+  }, [sync])
 
-    const check = async () => {
-      if (inFlight || document.visibilityState !== 'visible') return
-      inFlight = true
-      try {
-        const res = await fetch('/api/sync', { cache: 'no-store' })
-        if (!res.ok) return
-        const { v } = (await res.json()) as { v: string }
-        if (last.current !== null && v !== last.current) cb.current()
-        last.current = v
-      } catch {
-        /* offline: the next check, or coming back online, catches up */
-      } finally {
-        inFlight = false
-      }
-    }
-    const loop = () => {
-      if (stopped) return
-      timer = setTimeout(async () => { await check(); loop() }, EVERY_MS)
-    }
-    const now = () => { void check() }
-
-    void check()
-    loop()
-    document.addEventListener('visibilitychange', now)
-    window.addEventListener('focus', now)
-    window.addEventListener('online', now)
-    return () => {
-      stopped = true
-      if (timer) clearTimeout(timer)
-      document.removeEventListener('visibilitychange', now)
-      window.removeEventListener('focus', now)
-      window.removeEventListener('online', now)
-    }
-  }, [])
+  return useCallback(() => { void sync.reload() }, [sync])
 }

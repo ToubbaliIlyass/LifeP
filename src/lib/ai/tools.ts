@@ -1,10 +1,12 @@
 import { tool } from 'ai'
+import { writeNode } from '@/lib/tasks'
+import { sameThing } from '@/lib/graph/naming'
 import { z } from 'zod'
 import type { CurrentUser } from '@/lib/auth/getCurrentUser'
 import { AreasInputSchema, compileAreas, compilePlan, critiquePlan, PlanInputSchema } from '@/lib/plan-compile'
 import { compileReorganise, ReorganiseInputSchema } from '@/lib/reorganise'
 import { organisationSnapshot } from '@/lib/reorganise-data'
-import { getNodes as getAllNodes, getEdges, createNode, createEdge, updateNode, findExistingEdge, deleteNode as removeNode, getNodeById } from '@/lib/graph/queries'
+import { getNodes as getAllNodes, getEdges, createNode, createEdge, findExistingEdge, deleteNode as removeNode, getNodeById } from '@/lib/graph/queries'
 import { createProposal, getPendingProposals, rejectProposal } from '@/lib/db/proposals'
 import { getSchemaVersion } from '@/lib/db/node-types'
 import { saveMemories, MEMORY_CATEGORIES } from '@/lib/memory'
@@ -23,7 +25,7 @@ import { clockIn, type UserClock } from '@/lib/clock'
  * signal log (it is summarised into context instead). Matters more now that
  * these tools are also reachable by outside chatbots over MCP.
  */
-const PRIVATE_TYPES = new Set(['ApiToken', 'ActivitySignal', 'Settings', 'CanvasCredential', 'PushDevice', 'AiUsage'])
+const PRIVATE_TYPES = new Set(['ApiToken', 'ActivitySignal', 'Settings', 'CanvasCredential', 'PushDevice', 'AiUsage', 'SyncOp'])
 
 /**
  * Every read the assistant makes, minus what it may not see.
@@ -252,7 +254,7 @@ export function buildTools(
           // is new work, not the old done row handed back.
           const existing = (await getNodes(user.id, { type })).find((n) => {
             const np = n.properties as Record<string, unknown>
-            return np.name === properties.name && !(type === 'Task' && np.status === 'done')
+            return sameThing(type, np, properties) && !(type === 'Task' && np.status === 'done')
           })
           if (existing) return { created: false, node: compactNode(existing), deduplicated: true }
         }
@@ -291,7 +293,7 @@ export function buildTools(
         const existing = (await getNodes(user.id)).find((n) => n.id === nodeId)
         if (!existing || DEDICATED_TOOL_TYPES.has(existing.type)) return { updated: false, error: 'Node not found' }
         const merged = { ...(existing.properties as Record<string, unknown>), ...properties }
-        const node = await updateNode(user.id, nodeId, merged)
+        const node = await writeNode(user.id, existing, merged, clockNow().date)
         return node
           ? { updated: true, node: compactNode(node), changed: Object.keys(properties) }
           : { updated: false, error: 'Node not found' }
@@ -350,7 +352,7 @@ export function buildTools(
         const loose = open.filter((t) => t.listId === null)
         const filed = open.filter((t) => t.listId !== null)
         return {
-          lists: snap.lists.map((l) => ({ id: l.id, title: l.title, kind: l.kind, areaId: l.areaId, open: count.get(l.id) ?? 0 })),
+          lists: snap.lists.map((l) => ({ id: l.id, title: l.title, kind: l.kind, areaId: l.areaId, open: count.get(l.id) ?? 0, ...(snap.listTags.get(l.id)?.length ? { tags: snap.listTags.get(l.id) } : {}) })),
           todos: [...loose, ...filed].slice(0, 120).map((t) => ({ id: t.id, title: t.title, list: t.listId, listTitle: t.listId !== null ? listTitle.get(t.listId) ?? null : null, tags: snap.tags.get(t.id) ?? [], day: snap.due.get(t.id) ?? null })),
           omitted: Math.max(0, open.length - 120),
         }
@@ -435,7 +437,7 @@ export function buildTools(
     ...(direct ? {
       planDay: tool({
         description:
-          'Lay out a day on the calendar and write it: everything due that day (and overdue), and — if there is room — work due in the next few days, fitted around events, fixed commitments and the hours already gone. Replaces the day\'s earlier tentative plan; times the user agreed to are never moved. Call it after adding what the user said needs doing that day. Returns what was placed, in time order, and what did not fit with the reason.',
+          'Lay out a day on the calendar and write it: everything due that day (and overdue), and — if there is room — a few to-dos with no day, fitted around events, fixed commitments and the hours already gone. Replaces the day\'s earlier tentative plan; times the user agreed to are never moved. Call it after adding what the user said needs doing that day. Returns what was placed, in time order, and what did not fit with the reason.',
         inputSchema: z.object({
           date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD; defaults to today'),
         }),
@@ -487,7 +489,7 @@ export function buildTools(
         approximate: z.boolean().optional().describe('true when the time is a guess from words like "this morning"'),
         completed: z.boolean().optional().describe('false if they only worked on it without finishing'),
       }),
-      execute: async (input) => logActivity(user.id, input),
+      execute: async (input) => logActivity(user.id, input, clockNow().date),
     }),
 
     skipOccurrence: tool({

@@ -22,7 +22,7 @@ import { inInbox, isAnytime, isSomeday, isToday, isUpcoming } from '@/lib/todo-v
 
 const INSTRUCTIONS = `Acture is the user's to-do app. Its parts:
 - Areas: ongoing parts of life (Health, Work, Home). They hold projects and to-dos and are never finished.
-- Projects: something that gets finished (Launch the site, Move house). A project may sit in an area, and its to-dos can sit under headings.
+- Projects: something that gets finished (Launch the site, Move house). A project may sit in an area, and its to-dos can sit under headings. A project\'s tags apply to everything in it.
 - To-dos: a title, and optionally a day (when), a time, a length in minutes, a deadline, tags, a checklist. With no day and no list they are in the Inbox.
 - Events: something to show up to (a class, an appointment), with a day, a time and a length. They can belong to a project or area.
 Call get_overview first: it gives the user's today (dates are YYYY-MM-DD in the user's time zone) and the ids of every area and project.
@@ -117,7 +117,7 @@ export function buildServer() {
     const { date, todos, lists, events } = await read()
     const open = lists.filter((l) => !l.done)
     const left = (id: number) => todos.filter((t) => t.listId === id && !t.done).length
-    const listLine = (l: TodoList) => compact({ id: l.id, title: l.title, deadline: l.deadline, openTodos: left(l.id), headings: l.headings.map((h) => h.title) })
+    const listLine = (l: TodoList) => compact({ id: l.id, title: l.title, deadline: l.deadline, openTodos: left(l.id), headings: l.headings.map((h) => h.title), tags: l.tags })
     return {
       today: date,
       areas: open.filter((l) => l.kind === 'area').map((a) => ({ ...listLine(a), projects: open.filter((p) => p.kind === 'project' && p.areaId === a.id).map(listLine) })),
@@ -176,17 +176,18 @@ export function buildServer() {
 
   server.registerTool('create_project', {
     title: 'Create a project',
-    description: 'A new project, in an area or on its own, with notes, a deadline, headings and its to-dos in one call. To-dos under `todos` sit at the top; each heading lists its own.',
+    description: 'A new project, in an area or on its own, with notes, a deadline, tags, headings and its to-dos in one call. To-dos under `todos` sit at the top; each heading lists its own.',
     inputSchema: {
       title: z.string().min(1).max(200),
       areaId: z.number().int().optional().describe('The area it belongs to, from get_overview.'),
       notes: z.string().max(5000).optional(),
       deadline: DATE.optional(),
+      tags: z.array(z.string().max(40)).max(10).optional().describe('Apply to everything in the project.'),
       todos: z.array(TodoInput).max(50).optional(),
       headings: z.array(z.object({ title: z.string().min(1).max(200), todos: z.array(TodoInput).max(50).optional() })).max(20).optional(),
     },
-  }, tool(async (a: { title: string; areaId?: number; notes?: string; deadline?: string; todos?: TodoInput[]; headings?: { title: string; todos?: TodoInput[] }[] }) => {
-    const id = (await call(todosRoute.POST, 'POST', { kind: 'project', title: a.title, areaId: a.areaId })).id as number
+  }, tool(async (a: { title: string; areaId?: number; notes?: string; deadline?: string; tags?: string[]; todos?: TodoInput[]; headings?: { title: string; todos?: TodoInput[] }[] }) => {
+    const id = (await call(todosRoute.POST, 'POST', { kind: 'project', title: a.title, areaId: a.areaId, tags: a.tags })).id as number
     const stamp = Date.now().toString(36)
     const headings = (a.headings ?? []).map((h, i) => ({ id: `h${stamp}${i}`, title: h.title }))
     if (a.notes || a.deadline || headings.length) await call(todoRoute.PATCH, 'PATCH', { notes: a.notes, deadline: a.deadline, ...(headings.length ? { headings } : {}) }, id)
@@ -239,18 +240,21 @@ export function buildServer() {
 
   server.registerTool('update_list', {
     title: 'Change a project or area',
-    description: 'Changes a project\'s or area\'s title, notes or deadline, moves a project into an area (areaId, null for none), or completes it (done).',
+    description: 'Changes a project\'s or area\'s title, notes or deadline, moves a project into an area (areaId, null for none), sets a project\'s tags (the whole list; [] clears them), or completes it (done).',
     inputSchema: {
       id: z.number().int(),
       title: z.string().min(1).max(200).optional(),
       notes: z.string().max(5000).optional(),
       deadline: DATE.nullable().optional(),
       areaId: z.number().int().nullable().optional(),
+      tags: z.array(z.string().max(40)).max(10).optional(),
       done: z.boolean().optional(),
     },
   }, tool(async ({ id, ...changes }: { id: number } & Record<string, unknown>) => {
     const { lists } = await read()
-    if (!lists.some((l) => l.id === id)) throw new Error(`No project or area with id ${id}`)
+    const list = lists.find((l) => l.id === id)
+    if (!list) throw new Error(`No project or area with id ${id}`)
+    if (changes.tags && list.kind === 'area') throw new Error('Only projects have tags, not areas')
     await call(todoRoute.PATCH, 'PATCH', changes, id)
     return { ok: true, listId: id }
   }))

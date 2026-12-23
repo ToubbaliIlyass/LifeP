@@ -24,7 +24,7 @@ const LABEL = 'block mb-0.5 text-[length:calc(11.5px*var(--ts))] font-medium tex
  * An event, opened from the day it is on: everything it has, and a way to
  * delete it. Changing a repeating one changes every time it comes round.
  */
-export function EventEditor({ event, onDone }: { event: DayEvent; onDone: (changed: boolean) => void }) {
+export function EventEditor({ event, onDone }: { event: DayEvent; onDone: () => void }) {
   const [name, setName] = useState(event.title)
   const [date, setDate] = useState(event.firstDate ?? event.date)
   const [time, setTime] = useState(event.time ?? '')
@@ -33,9 +33,8 @@ export function EventEditor({ event, onDone }: { event: DayEvent; onDone: (chang
   const [frequency, setFrequency] = useState(event.frequency)
   const [days, setDays] = useState<number[]>(event.daysOfWeek ?? [new Date(event.date + 'T00:00:00').getDay()])
   const [until, setUntil] = useState(event.until ?? '')
-  const [busy, setBusy] = useState(false)
   // The project or area it belongs to: '' for none.
-  const { lists } = useTodos()
+  const { lists, saveEvent, removeEvent } = useTodos()
   const [listId, setListId] = useState(event.listId ? String(event.listId) : '')
   const open = lists.filter((l) => !l.done).sort(byOrder)
   const areaOf = new Map(open.filter((l) => l.kind === 'area').map((a) => [a.id, a.title || 'Untitled area']))
@@ -63,10 +62,9 @@ export function EventEditor({ event, onDone }: { event: DayEvent; onDone: (chang
   const said = !literal && name !== event.title ? parseEntry(name, todayStr()) : null
   const entry = said && saysMore(said) ? said : null
 
-  async function send(method: 'PATCH' | 'DELETE') {
-    setBusy(true)
+  function save() {
     const e = entry
-    const body = {
+    saveEvent(event, {
       name: e?.title || name,
       date: e?.when ?? date,
       time: (e?.time ?? time) || null,
@@ -78,22 +76,16 @@ export function EventEditor({ event, onDone }: { event: DayEvent; onDone: (chang
       ...(listId !== (event.listId ? String(event.listId) : '') ? { listId: listId ? Number(listId) : null } : {}),
       // A time said in the name moves the reminder with it, as picking the time does.
       ...(e?.time && remind === 'start' ? { reminder: e.time, remindBefore: null } : reminderBody()),
-    }
-    const res = await fetch(`/api/events/${event.id}`, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      ...(method === 'PATCH' ? { body: JSON.stringify(body) } : {}),
-    }).catch(() => null)
-    setBusy(false)
-    onDone(!!res?.ok)
+    })
+    onDone()
   }
 
   const durations = [...new Set([15, 30, 45, 60, 90, 120, 180, 240, 480, duration])].sort((a, b) => a - b)
 
   return (
     <form
-      onSubmit={(e) => { e.preventDefault(); if (name.trim()) void send('PATCH') }}
-      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone(false) } }}
+      onSubmit={(e) => { e.preventDefault(); if (name.trim()) save() }}
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onDone() } }}
       className="w-full max-md:w-[min(340px,calc(100vw-2.5rem))] p-1.5 space-y-2 text-[length:calc(13.5px*var(--ts))]"
     >
       <AutoTextarea autoFocus value={name} onChange={(e) => setName(e.target.value.replace(/\n/g, ' '))} aria-label="Name" placeholder="Lab from 2pm till 3:30pm every tue" className={`${FIELD} resize-none overflow-hidden [overflow-wrap:anywhere] font-medium max-md:text-[length:calc(16px*var(--ts))]`} />
@@ -178,12 +170,12 @@ export function EventEditor({ event, onDone }: { event: DayEvent; onDone: (chang
         <p className="text-[length:calc(12px*var(--ts))] text-muted-foreground">Changes every time it comes round.</p>
       )}
       <div className="flex items-center gap-1.5 pt-0.5">
-        <button type="button" onClick={() => void send('DELETE')} disabled={busy} aria-label="Delete event" title={repeating ? 'Delete it, every time it comes round' : 'Delete'} className="grid place-items-center w-9 h-9 max-md:w-11 max-md:h-11 rounded-md text-muted-foreground hover:text-red-500 hover:bg-foreground/[0.05]">
+        <button type="button" onClick={() => { removeEvent(event); onDone() }} aria-label={repeating ? 'Delete event, every time it comes round' : 'Delete event'} title={repeating ? 'Delete it, every time it comes round' : 'Delete'} className="grid place-items-center w-9 h-9 max-md:w-11 max-md:h-11 rounded-md text-muted-foreground hover:text-red-500 hover:bg-foreground/[0.05]">
           <Trash2 className="w-4 h-4" />
         </button>
         <span className="flex-1" />
-        <button type="button" onClick={() => onDone(false)} className={`${BTN_GHOST} `}>Cancel</button>
-        <button type="submit" disabled={!name.trim() || busy} className={`${BTN_PRIMARY} `}>Save</button>
+        <button type="button" onClick={onDone} className={`${BTN_GHOST} `}>Cancel</button>
+        <button type="submit" disabled={!name.trim()} className={`${BTN_PRIMARY} `}>Save</button>
       </div>
     </form>
   )
