@@ -93,6 +93,12 @@ async function applyOnce(user: CurrentUser, sent: SentOp): Promise<OpResult> {
     if (!m) continue
     const request = new Request(`http://acture${op.path}`, { method, ...(method === 'DELETE' ? {} : { body: JSON.stringify(body ?? {}) }) })
     const res = await actAs(user, () => handler(request, { params: Promise.resolve({ id: m[1] }) }))
+    // The list it was put in is gone, the thing itself is not: it stays where it was, and the rest of the change counts.
+    if (res?.status === 404 && /^(List|Area) not found$/.test(((await res.clone().json().catch(() => ({}))) as { error?: string }).error ?? '')) {
+      const rest = { ...op.body }
+      for (const k of ['listId', 'headingId', 'areaId']) delete rest[k]
+      return applyOnce(user, { ...sent, body: rest })
+    }
     // Thrown, so that nothing of it stays.
     if (!res || res.status >= 500) throw new Error(`${op.method} ${op.path} answered ${res?.status}`)
     const result = { id: op.id, status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, unknown> }

@@ -263,3 +263,12 @@ test('a space typed at the end of a title stays, and holds on to nothing else', 
   const [seen] = applyOps(server, b.snapshot().ops).todos
   assert.deepEqual([seen.title, seen.notes], ['Call ', 'from another device'])
 })
+
+test('moved to a list deleted elsewhere, the words typed with it are still saved, and nothing is doubled', async () => {
+  const t = await q.createNode(user, 'Task', { name: 'Old words', status: 'todo' })
+  const b = page()
+  b.add({ ...edit(t.id, { title: 'New words', listId: 999_999 }), again: add('New words') })
+  await settle(b)
+  assert.equal((await props(t.id))?.name, 'New words')
+  assert.equal(b.snapshot().ops.some((o) => o.refused), false)
+})
