@@ -1,5 +1,7 @@
 'use client'
 
+import { wallOf } from '@/lib/wallclock'
+import { instantOf } from '@/lib/zone-offset'
 import { useCallback, useEffect, useState } from 'react'
 import { Check, Copy, KeyRound, Trash2 } from 'lucide-react'
 import { toastError, toastNote } from '@/lib/toast'
@@ -18,7 +20,7 @@ interface Token { id: number; name: string; prefix: string; createdAt: string; l
 const FIELD = 'bg-foreground/[0.05] rounded-md px-2 py-1 max-md:min-h-11 max-md:px-3 text-[length:calc(13.5px*var(--ts))] max-md:text-[length:calc(16px*var(--ts))] leading-5 outline-none focus:ring-1 focus:ring-primary'
 const BUTTON = 'inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-border/80 px-2.5 py-1 max-md:min-h-11 max-md:px-4 max-md:text-[length:calc(15px*var(--ts))] text-[length:calc(13px*var(--ts))] font-medium hover:bg-foreground/[0.05] disabled:opacity-60'
 
-const when = (iso: string) => new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+const when = (iso: string) => wallOf(instantOf(iso)).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 
 function Snippet({ label, text }: { label: string; text: string }) {
   const [copied, setCopied] = useState(false)

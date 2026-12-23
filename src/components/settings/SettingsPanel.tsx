@@ -21,7 +21,10 @@ import { METHODS } from '@/lib/prayer-times'
 // the database into the client bundle.
 export type { Settings } from '@/lib/settings'
 import type { Settings } from '@/lib/settings'
-import { FIXED_ZONES, setClockZone, wallNow } from '@/lib/wallclock'
+import { clockSkew, clockZone, FIXED_ZONES, instantNow, setClockZone } from '@/lib/wallclock'
+import { isTimeZone, offsetLabel, offsetMinutes, systemZone } from '@/lib/zone-offset'
+import { useWallNow } from '@/lib/useWallNow'
+import { todayStr } from '@/lib/date'
 import { notifyDataChanged } from '@/lib/dataSignal'
 
 interface SettingsPanelProps {
@@ -53,6 +56,8 @@ const timeOptions = (current: string | null) => {
 }
 const LABEL = 'block mb-1 text-[length:calc(12px*var(--ts))] font-medium text-muted-foreground'
 const HINT = 'text-[length:calc(12.5px*var(--ts))] text-muted-foreground max-w-[60ch]'
+
+const ZONE_NOTE = 'mt-2 text-[length:calc(12.5px*var(--ts))] max-md:text-[length:calc(16px*var(--ts))] text-muted-foreground max-w-[60ch]'
 
 /** What an export, a reset or a setup change is doing, said in the island instead of under the buttons. */
 function setDataNote(n: { kind: 'busy' | 'ok' | 'error'; text: string } | null) {
@@ -118,6 +123,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
  * the things they configured.
  */
 export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretched, onToggleStretched, slim, onToggleSlim }: SettingsPanelProps) {
+  const now = useWallNow()
   const [settings, setSettings] = useState<Settings | null>(null)
   const [account, setAccount] = useState<{ email: string | null; name: string } | null>(null)
   const [saving, setSaving] = useState(false)
@@ -179,7 +185,7 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
         }
         // The zone travels with the location: prayer times are local solar
         // times, and the server cannot work out where the reader is.
-        const timeZone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone } catch { return null } })()
+        const timeZone = systemZone()
         await save({ weather: { enabled: true, lat, lon, place }, ...(timeZone ? { timeZone } : {}) })
         setLocating(false)
       },
@@ -230,7 +236,7 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
     const url = URL.createObjectURL(await res.blob())
     const a = document.createElement('a')
     a.href = url
-    a.download = `acture-backup-${new Date().toISOString().slice(0, 10)}.json`
+    a.download = `acture-backup-${todayStr()}.json`
     // In the page, not floating: some browsers ignore a click on a detached link.
     document.body.appendChild(a)
     a.click()
@@ -307,8 +313,19 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
   const located = settings.weather?.lat !== null && settings.weather?.lat !== undefined
 
   // Shown beside the zone picker so the user can check it against the wall.
-  const browserZone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone } catch { return 'browser' } })()
-  const wallTime = wallNow().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  const offsetNow = (zone: string) => offsetMinutes(zone, instantNow())
+  const placeOf = (zone: string) => (FIXED_ZONES.some((z) => z.zone === zone) ? offsetLabel(offsetNow(zone)) : `${zone.split('/').pop()!.replace(/_/g, ' ')} (${offsetLabel(offsetNow(zone))})`)
+  const deviceZone = systemZone() ?? 'Etc/UTC'
+  const usedZone = clockZone() ?? deviceZone
+  const wallTime = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  const pinSameAsAuto = isTimeZone(settings.timeZoneOverride) && offsetNow(settings.timeZoneOverride) === offsetNow(deviceZone)
+  // Pushed reminders go by the saved zone; another device may have saved a different one.
+  const remindersElsewhere = !settings.timeZoneOverride && isTimeZone(settings.timeZone) && offsetNow(settings.timeZone) !== offsetNow(deviceZone) ? settings.timeZone : null
+  const skewMinutes = Math.round(clockSkew() / 60_000)
+  const pinZone = (zone: string | null) => {
+    setClockZone(zone)
+    void save({ timeZoneOverride: zone }).then(notifyDataChanged)
+  }
 
   return (
     <div className="h-full overflow-y-auto">
@@ -489,7 +506,7 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
               </label>
             )}
           </div>
-          <p className="mt-2 text-[length:calc(12px*var(--ts))] text-muted-foreground">A to-do with a time also reminds you at its time.</p>
+          <p className="mt-2 text-[length:calc(12px*var(--ts))] max-md:text-[length:calc(16px*var(--ts))] text-muted-foreground">A to-do with a time reminds you when its time is up: 10:00 for 30 minutes reminds you at 10:30. For a reminder at the start, use its Remind menu.</p>
         </Section>
 
         <Section title="Sounds" icon={Volume2}>
@@ -541,25 +558,35 @@ export function SettingsPanel({ onSettingsChanged, onImport, onOpenMenu, stretch
           </div>
           {locationError && <p className="mt-2 text-[length:calc(12.5px*var(--ts))] text-destructive">{locationError}</p>}
 
-          {/* The browser's own zone data can lag reality — Morocco's return
-              to UTC+0 left it an hour ahead — so the zone can be pinned. */}
+          {/* Automatic is right even where the device's zone data is old
+              (src/lib/zone-offset.ts); a fixed one is for a device set to the wrong place. */}
           <div className="mt-4">
             <span className={LABEL}>Time zone</span>
             <Select
               value={settings.timeZoneOverride ?? ''}
-              onChange={(v) => {
-                const zone = v || null
-                setClockZone(zone)
-                void save({ timeZoneOverride: zone })
-                notifyDataChanged()
-              }}
-              options={[{ value: '', label: `Automatic — ${browserZone}` }, ...FIXED_ZONES.map((z) => ({ value: z.zone, label: z.label }))]}
+              onChange={(v) => pinZone(v || null)}
+              options={[{ value: '', label: `Automatic: ${placeOf(deviceZone)}` }, ...FIXED_ZONES.map((z) => ({ value: z.zone, label: z.label }))]}
               ariaLabel="Time zone"
               className={FIELD}
             />
-            <p className="mt-1.5 flex items-center gap-1.5 text-[length:calc(12.5px*var(--ts))] text-muted-foreground tabular-nums">
-              <Globe className="h-3.5 w-3.5" /> Acture&apos;s clock: <span className="text-foreground font-medium">{wallTime}</span>
+            <p className="mt-1.5 flex items-center gap-1.5 text-[length:calc(12.5px*var(--ts))] max-md:text-[length:calc(16px*var(--ts))] text-muted-foreground tabular-nums">
+              <Globe className="h-3.5 w-3.5 shrink-0" /><span>It is <span className="text-foreground font-medium">{wallTime}</span> in {placeOf(usedZone)}.</span>
             </p>
+            {skewMinutes !== 0 && (
+              <p className={ZONE_NOTE}>This device&apos;s clock is {Math.abs(skewMinutes)} minutes {skewMinutes > 0 ? 'behind' : 'ahead'}. Acture shows the right time anyway. To fix the device, turn on automatic date and time in its settings.</p>
+            )}
+            {pinSameAsAuto && (
+              <div className={ZONE_NOTE}>
+                <p>Automatic gives the same time now, so you don&apos;t need a fixed zone.</p>
+                <button onClick={() => pinZone(null)} disabled={saving} className={`${BUTTON} mt-2 max-md:w-full justify-center`}>Go back to automatic</button>
+              </div>
+            )}
+            {remindersElsewhere && (
+              <div className={ZONE_NOTE}>
+                <p>Reminders sent while Acture is closed use {placeOf(remindersElsewhere)}, from another device.</p>
+                <button onClick={() => save({ timeZone: deviceZone })} disabled={saving} className={`${BUTTON} mt-2 max-md:w-full justify-center`}>Use {placeOf(deviceZone)}</button>
+              </div>
+            )}
           </div>
         </Section>
         </Group>

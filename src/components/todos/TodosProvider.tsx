@@ -9,7 +9,7 @@ import { lengthChoices, lengthText } from '@/lib/how-long'
 import { useDataChanged } from '@/lib/dataSignal'
 import { useLiveSync } from '@/lib/useLiveSync'
 import { todayStr } from '@/lib/date'
-import { clockZone, wallNow } from '@/lib/wallclock'
+import { clockZone, instantNow, wallNow } from '@/lib/wallclock'
 import { dayFacts } from '@/lib/tuck/mood'
 import { relDate, skipPreview } from '@/lib/todo-views'
 import { safeGet, safeSet } from '@/lib/storage'
@@ -293,7 +293,7 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     const set = (on: boolean) =>
       setData((d) => (d ? {
         ...d,
-        todos: d.todos.map((t) => (t.id === todo.id ? { ...t, done: on, doneAt: on ? new Date().toISOString() : null } : t)),
+        todos: d.todos.map((t) => (t.id === todo.id ? { ...t, done: on, doneAt: on ? instantNow().toISOString() : null } : t)),
       } : d))
     const send = (on: boolean) =>
       // The zone goes along: when it was ticked is learned from (src/lib/availability.ts).
@@ -480,13 +480,13 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
 
   const patchList = useCallback((id: number, changes: Partial<TodoList>) => {
     const full: Partial<TodoList> = { ...changes }
-    if (typeof changes.done === 'boolean') full.doneAt = changes.done ? new Date().toISOString() : null
+    if (typeof changes.done === 'boolean') full.doneAt = changes.done ? instantNow().toISOString() : null
     setData((d) => (d ? { ...d, lists: d.lists.map((l) => (l.id === id ? { ...l, ...full } : l)) } : d))
     write(id, changes)
   }, [write])
 
   const createList = useCallback(async (kind: ListKind, areaId: number | null) => {
-    const order = Date.now()
+    const order = instantNow().getTime()
     const res = await run(() => fetch('/api/todos', json('POST', { kind, title: '', areaId, order })))
     const { id } = ((await res?.json().catch(() => ({}))) ?? {}) as { id?: number }
     if (!id) return null

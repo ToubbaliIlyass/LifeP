@@ -1,11 +1,11 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Check, Clock, Flag, Folder, RefreshCw, Timer } from 'lucide-react'
 import { useTodos } from '@/components/todos/TodosProvider'
 import { isToday, byDay, inDoneList } from '@/lib/todo-views'
-import { localDateStr } from '@/lib/date'
-import { wallNow } from '@/lib/wallclock'
+import { dayOf } from '@/lib/date'
+import { useWallNow } from '@/lib/useWallNow'
 import type { Todo, TodoList } from '@/lib/todos'
 import { BTN_PRIMARY } from '@/components/ui/buttons'
 
@@ -27,7 +27,7 @@ export function suggestOrder(todos: Todo[], today: string, nowMin: number, lists
 
 /** How far through today's to-dos: what was finished today (not the old ones that happen to be dated earlier), out of that and what is still open. */
 export function todayProgress(todos: Todo[], lists: TodoList[], date: string, open: number) {
-  const finished = todos.filter((x) => !x.prayerKey && x.done && x.doneAt && localDateStr(new Date(x.doneAt)) === date && isToday(x, date, lists)).length
+  const finished = todos.filter((x) => !x.prayerKey && x.done && x.doneAt && dayOf(x.doneAt) === date && isToday(x, date, lists)).length
   const total = open + finished
   return { finished, total, pct: total ? Math.round((finished / total) * 100) : 0 }
 }
@@ -42,11 +42,7 @@ export function todayProgress(todos: Todo[], lists: TodoList[], date: string, op
 export function WhatsNext({ date }: { date: string }) {
   const { todos, lists, toggle } = useTodos()
   const [skip, setSkip] = useState(0)
-  const [now, setNow] = useState(() => wallNow())
-  useEffect(() => {
-    const id = setInterval(() => setNow(wallNow()), 60_000)
-    return () => clearInterval(id)
-  }, [])
+  const now = useWallNow()
   const order = suggestOrder(todos, date, now.getHours() * 60 + now.getMinutes(), lists)
   if (order.length === 0) return null
   const t = order[skip % order.length]

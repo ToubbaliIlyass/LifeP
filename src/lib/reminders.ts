@@ -83,6 +83,9 @@ export function lead(minutes: number): string {
   return [h && plural(h, 'hour'), m && plural(m, 'minute')].filter(Boolean).join(' ')
 }
 
+/** When a to-do with a time reminds by itself: at the end of its block on the timetable. */
+export const endOf = (when: string, t: Pick<Todo, 'time' | 'minutes'>) => shift(`${when}T${t.time}`, t.minutes && t.minutes > 0 ? t.minutes : DEFAULT_MINUTES)
+
 function forTodo(t: Todo, prefs?: ReminderPrefs): Reminder[] {
   if (t.done || t.prayerKey) return []
   const out: Reminder[] = []
@@ -95,7 +98,7 @@ function forTodo(t: Todo, prefs?: ReminderPrefs): Reminder[] {
   if (prefs && t.type === 'Task' && !t.noAutoRemind) {
     // One with a time asks once it is over — when "Done" can be true — at the end of its block on the timetable.
     if (timed) {
-      const end = shift(timed, t.minutes && t.minutes > 0 ? t.minutes : DEFAULT_MINUTES)
+      const end = endOf(t.when!, t)
       add(end, `Ended · ${t.time}–${end.slice(11)}`, true)
     }
     else if (t.when && prefs.doDateAt) add(`${t.when}T${prefs.doDateAt}`, 'On today’s list', true)

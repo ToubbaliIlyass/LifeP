@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTodos } from '@/components/todos/TodosProvider'
 import { toastDismiss, toastStanding, toastTuck } from '@/lib/toast'
 import { loadArt } from '@/lib/tuck/art'
-import { wallNow } from '@/lib/wallclock'
+import { instantNow, wallNow } from '@/lib/wallclock'
 import { dayFacts, momentFor, type Mood } from '@/lib/tuck/mood'
 import { PROPOSAL_NEW, SAVE_FAILED, SAY, TICKED } from '@/lib/tuck/events'
 import { progress } from '@/lib/todo-views'
@@ -53,7 +53,7 @@ export function TuckStatus({ onNavigate }: { onNavigate?: (view: string) => void
       if (!done) return
       const now = wallNow()
       const was = dayFacts({ now, todos: before, lists: ls, events: ev })
-      const after = before.map((t) => (t.id === id ? { ...t, done: true, doneAt: new Date().toISOString() } : t))
+      const after = before.map((t) => (t.id === id ? { ...t, done: true, doneAt: instantNow().toISOString() } : t))
       const is = dayFacts({ now, todos: after, lists: ls, events: ev })
       // The project this was the last open step of.
       const list = done.listId ? ls.find((l) => l.id === done.listId && !l.done) : undefined
