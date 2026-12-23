@@ -321,7 +321,8 @@ export async function rollbackBatch(userId: number, result: ExecutionResult): Pr
         if (key in u.previousProps) next[key] = u.previousProps[key]
         else delete next[key]
       }
-      await updateNode(userId, u.nodeId, next)
+      // Through writeNode, so a time that moved with the day comes back with it.
+      await writeNode(userId, node, next, (await clockFor(userId, undefined)).date)
       restored++
     })
   }

@@ -66,7 +66,8 @@ export async function planDay(
   const screen = buildTodos({ date, nodes: everything, edges: await getEdges(userId) })
   const unseen = new Set(screen.todos.filter((t) => inDoneList(t, screen.lists) || hiddenFromToday(t, screen.lists)).map((t) => t.id))
   // An overdue one still showing a time the user set keeps it: a slot of the planner's would take its place on screen.
-  const theirs = screen.todos.filter((t) => !t.prayerKey && t.time && !t.timePlanned && !t.timeOn && t.when && t.when < date)
+  // Only when planning today: seen from tomorrow, today's own times would pass for overdue ones.
+  const theirs = date !== clock.date ? [] : screen.todos.filter((t) => !unseen.has(t.id) && !t.prayerKey && t.time && !t.timePlanned && !t.timeOn && t.when && t.when < date)
   for (const t of theirs) unseen.add(t.id)
   const tasks = everything.filter((n) => n.type === 'Task' && !prayerKeyOf(n.properties as Record<string, unknown>) && !unseen.has(n.id))
   const settings = await readSettings(userId)

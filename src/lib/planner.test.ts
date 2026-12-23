@@ -195,3 +195,32 @@ test('an overdue to-do still showing a time the user set keeps it', async () => 
   assert.equal((await plan.replanDay(userId, TODAY, at('08:00'))).scheduled, 0)
   assert.equal((await screen()).of(id).time, '18:00')
 })
+
+test('undoing an approved move brings a set time back with the day', async () => {
+  const router = await import('@/lib/ai/router')
+  const id = await task('Mine', { dueDate: day(1) })
+  await time.setTaskTime(userId, id, day(1), { time: '10:00' })
+  const run = await router.executeBatch(userId, [{ kind: 'updateNode', nodeId: id, properties: { dueDate: day(3) } }])
+  await router.rollbackBatch(userId, run.result)
+  assert.deepEqual((await slots()).map((s) => [s.date, s.startTime]), [[day(1), '10:00']])
+})
+
+test('a moved to-do keeps one time: the one shown today, else its own', async () => {
+  for (const to of [day(1), TODAY]) {
+    const id = await task(`Late ${to}`, { dueDate: day(-2) })
+    await time.setTaskTime(userId, id, day(-2), { time: '09:00' })
+    await time.setTaskTime(userId, id, TODAY, { time: '16:00' })
+    await patch(id, { when: to })
+    const mine = (await q.getEdges(userId, { targetId: id, type: 'scheduled-for' })).map((e) => e.sourceId)
+    const kept = (await q.getNodes(userId, { type: 'TimeBlock' })).filter((b) => mine.includes(b.id)).map((b) => b.properties as Record<string, unknown>)
+    assert.deepEqual(kept.map((s) => [s.date, s.startTime]), [[to, '16:00']])
+  }
+})
+
+test("planning tomorrow is not blocked by today's set times", async () => {
+  const today = await task('Now', { dueDate: TODAY, estimatedMinutes: 480 })
+  await time.setTaskTime(userId, today, TODAY, { time: '08:00', minutes: 480 })
+  await task('Tomorrow', { dueDate: day(1), estimatedMinutes: 30 })
+  const run = await plan.replanDay(userId, day(1), at('08:00'))
+  assert.ok(run.placements[0].startTime < '16:00', run.placements[0].startTime)
+})

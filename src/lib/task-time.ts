@@ -72,14 +72,15 @@ export async function setTaskTime(
 export async function moveTaskTime(userId: number, taskId: number, from: string | null, to: string | null, today: string): Promise<void> {
   // The same day again changes nothing; "no day" again (Clear, Someday) still empties today.
   if (from === to && to !== null) return
-  for (const day of new Set([from, today])) {
-    if (!day || day === to) continue
-    for (const b of await blocksFor(userId, taskId, day)) {
-      const p = b.properties as Record<string, unknown>
-      if (to && firmnessOf(p) === 'hard') await updateNode(userId, b.id, { ...p, date: to })
-      else await deleteNode(userId, b.id)
-    }
-  }
+  // Today's first: it is the time on screen.
+  const days = [...new Set([today, from])].filter((d): d is string => !!d)
+  const blocks = (await Promise.all(days.map((d) => blocksFor(userId, taskId, d)))).flat()
+  const propsOf = (b: Node) => b.properties as Record<string, unknown>
+  // One time goes with it, the user's own; two on a day would be a plan contradicting itself.
+  const keep = to ? blocks.find((b) => firmnessOf(propsOf(b)) === 'hard') : undefined
+  if (keep && propsOf(keep).date !== to) await updateNode(userId, keep.id, { ...propsOf(keep), date: to })
+  // With nothing of theirs to carry, what is already on the new day stays.
+  for (const b of blocks) if (b.id !== keep?.id && (keep || propsOf(b).date !== to)) await deleteNode(userId, b.id)
 }
 
 /** The one-off blocks that hold this to-do and nothing else: they mean nothing without it. */

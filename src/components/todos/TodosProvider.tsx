@@ -257,9 +257,14 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
     // A time set by hand is a time agreed to; with no day yet, it is today's.
     if (typeof changes.time === 'string') {
       full.timePlanned = false
+      // As the server has it: a time newly given to an overdue to-do is today's.
+      if (!changes.when && cur?.when && cur.when < todayStr()) full.timeOn = todayStr()
       if (!changes.when && !cur?.when) { full.when = todayStr(); full.someday = false }
     }
     else if (changes.when) full.someday = false
+    // "No time" takes today's slot; a new time or length makes its old end wrong.
+    if (changes.time === null) full.timeOn = undefined
+    if ('time' in changes || 'minutes' in changes) full.timeEnd = undefined
     // Today's slot on an overdue or undated to-do (timeOn) does not survive a move, as on the server.
     if (cur?.timeOn && typeof changes.time !== 'string' && (full.when !== undefined || changes.someday)) {
       full.timeOn = undefined
