@@ -10,7 +10,7 @@ import { toClock } from '@/lib/timetable'
 export function NowLine({ now, day, todos, events, onTap, title, className = '' }: {
   now: number | null
   /** The day `todos` are on screen for. */
-  day: string
+  day?: string
   todos: Todo[]
   events: DayEvent[]
   onTap: (item: NowItem) => void
