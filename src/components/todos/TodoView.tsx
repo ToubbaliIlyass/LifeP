@@ -1540,7 +1540,7 @@ export function TodoView({
       return (
         <Pop rect={pop.rect} onClose={close}>
           <PopHead>Time · {on && !past ? relDate(on, today) : 'Today'}</PopHead>
-          {past && t.time && <p className="px-2.5 pb-2 text-[length:calc(12.5px*var(--ts))] text-muted-foreground">It was {relDate(on, today)} at {t.time}. Pick a new time for today.</p>}
+          {past && t.time && <p className="px-2.5 pb-2 text-[length:calc(12.5px*var(--ts))] text-muted-foreground">It was {relDate(on, today).replace('Yesterday', 'yesterday')} at {t.time}. Pick a new time for today.</p>}
           {/* Said in words: a phone has no hover to explain the faint chip. */}
           {t.time && t.timePlanned && <p className="px-2.5 pb-2 text-[length:calc(12.5px*var(--ts))] text-muted-foreground">Plan chose {t.time}. Pick a time to keep it.</p>}
           {quick.length > 0 && (
