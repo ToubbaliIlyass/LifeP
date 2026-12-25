@@ -100,10 +100,16 @@ test('the last time round before a deadline has nowhere to go', () => {
   assert.equal(skipped(daily({ deadline: '2026-10-14' })).to, '2026-10-14')
 })
 
-test('an overdue occurrence is dropped; today\'s own is not skipped with it', () => {
-  const r = skipped(daily({ dueDate: '2026-10-09' }))
+test('one skip takes an overdue to-do off Today', () => {
+  const r = skipped(daily({ dueDate: '2026-10-09', remindAt: `${TODAY}T20:00` }))
   assert.equal(r.from, '2026-10-09')
-  assert.equal(r.to, TODAY)
+  assert.equal(r.to, '2026-10-14')
+  assert.ok(!isToday(view(node(r.props)).todos[0], TODAY))
+  assert.equal('remindAt' in r.props, false, 'today\'s reminder goes with today\'s turn')
+  assert.equal(skipLabel(view(node(daily({ dueDate: '2026-10-09' }))).todos[0], TODAY), 'Skip today')
+  // A reminder set between now and the next time round stays.
+  const weekly = { ...daily({ remindAt: '2026-10-16T09:00' }), recurrence: { frequency: 'weekly', daysOfWeek: [2] } }
+  assert.equal(skipped(weekly).props.remindAt, '2026-10-16T09:00')
   // Weekly Monday task left from last week: lands on next Monday, not today.
   const mon = { ...daily({ dueDate: '2026-10-05' }), recurrence: { frequency: 'weekly', daysOfWeek: [1] } }
   assert.equal(skipped(mon).to, '2026-10-19')

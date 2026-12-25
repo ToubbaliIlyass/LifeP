@@ -12,6 +12,7 @@ const DEMOS: Demo[] = [
   { name: 'Marked attended (green, Undo)', run: () => toastUndo('Marked as attended', '“Team stand-up”', () => {}) },
   { name: 'Skipped (blue, Undo)', run: () => toastUndo('Skipped', '“Water the plants”. Next: Friday.', () => {}, 'acture-undo', 'info', 'looking') },
   { name: 'Long text (Undo)', run: () => toastUndo('Added', 'Book the dentist for a check-up, then ring the landlord about the boiler and the broken window latch', () => {}) },
+  { name: 'Long title (reminder)', run: () => toastReminder('lab-long', 'Ring the landlord about the boiler and the broken window latch before Friday', 'Today, 3:00 PM https://example.com/averyveryverylonglinkwithnospacesatallinit-and-more', [{ label: 'Done', primary: true, run: () => {} }]) },
   { name: 'Tick thanks (green)', run: () => toastTuck('One down. That was the hard one.', { pose: 'task-done' }) },
   { name: 'All done (green)', run: () => toastTuck('All clear. The garden is tidy.', { pose: 'all-done' }) },
   { name: 'Something new (violet, action)', run: () => toastTuck('Ooh, something new showed up.', { pose: 'curious', action: { label: 'Take a look', run: () => {} } }) },

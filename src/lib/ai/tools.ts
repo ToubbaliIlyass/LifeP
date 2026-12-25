@@ -222,7 +222,7 @@ export function buildTools(
     createNode: tool({
       description:
         direct
-          ? 'Create a single node immediately. Use it for Tasks and one-off Events the user mentions (then call planDay), and for Notes and Concepts. Goals, Projects, recurring Events, Courses, Exams and Assignments MUST go through batchPropose — this tool rejects them.'
+          ? 'Create a single node immediately. Use it for Tasks and one-off Events the user mentions, and for Notes and Concepts. Goals, Projects, recurring Events, Courses, Exams and Assignments MUST go through batchPropose — this tool rejects them.'
           : 'Create a single node immediately (intent="auto" only). For structural entities (Goal, Task, Project, Event, Course, Exam, Assignment) you MUST use batchPropose instead — calling this tool for those types will be rejected.',
       inputSchema: z.object({
         type: z.string(),
@@ -401,7 +401,7 @@ export function buildTools(
 
     proposePlan: tool({
       description:
-        'Turn a goal that needs several steps or time into a PLAN the user reviews before anything is added: a project (optionally under one of their areas, or one new area), optionally split into phases (headings), and up to 25 concrete steps, each with the day it starts (offsets from today, 0 = today), a length in minutes, a priority, an optional checklist, and, for routines, how it repeats (daily, weekdays, or weekly on given days). Follow the planning rules in your instructions: start from the outcome and the date, use what you know about their week, make the first step tiny and soon, one step per routine (never one per day), leave rest days, no more than three one-offs on a day, concrete verb-first titles. Not for a single to-do (createNode), a one-off event, or setting up areas of life (proposeAreas). It writes nothing: the user sees the plan in To review and can untick steps. After it, reply in one or two sentences: what the plan is, the first step and when, and what you assumed.',
+        'Only when the user asks for a plan or steps: turn a goal into a PLAN the user reviews before anything is added: a project (optionally under one of their areas, or one new area), optionally split into phases (headings), and up to 25 concrete steps, each with the day it starts (offsets from today, 0 = today), a length in minutes, a priority, an optional checklist, and, for routines, how it repeats (daily, weekdays, or weekly on given days). Follow the planning rules in your instructions: start from the outcome and the date, use what you know about their week, make the first step tiny and soon, one step per routine (never one per day), leave rest days, no more than three one-offs on a day, concrete verb-first titles. Not for a single to-do (createNode), a one-off event, or setting up areas of life (proposeAreas). It writes nothing: the user sees the plan in To review and can untick steps. After it, reply in one or two sentences: what the plan is, the first step and when, and what you assumed.',
       inputSchema: PlanInputSchema,
       execute: async (input) => {
         // The shape of the plan is checked first. A plan that is all routines, starts nowhere soon, is long with
@@ -437,7 +437,7 @@ export function buildTools(
     ...(direct ? {
       planDay: tool({
         description:
-          'Lay out a day on the calendar and write it: everything due that day (and overdue), and — if there is room — a few to-dos with no day, fitted around events, fixed commitments and the hours already gone. Replaces the day\'s earlier tentative plan; times the user agreed to are never moved. Call it after adding what the user said needs doing that day. Returns what was placed, in time order, and what did not fit with the reason.',
+          'Lay out a day on the calendar and write it: everything due that day (and overdue), and — if there is room — a few to-dos with no day, fitted around events, fixed commitments and the hours already gone. Replaces the day\'s earlier tentative plan; times the user agreed to are never moved. Call it ONLY when the user asks to plan or fit their day, never just because something was added. Returns what was placed, in time order, and what did not fit with the reason.',
         inputSchema: z.object({
           date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD; defaults to today'),
         }),
