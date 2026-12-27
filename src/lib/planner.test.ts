@@ -76,7 +76,7 @@ test('what Plan gives a time shows that time today, and keeps its own day', asyn
 test('finished and hidden lists are left out of the plan', async () => {
   const done = (await q.createNode(userId, 'Project', { name: 'Shipped', status: 'completed' })).id
   const hidden = (await q.createNode(userId, 'Project', { name: 'Quiet', status: 'active', hideFromToday: true })).id
-  for (const list of [done, hidden]) await q.createEdge(userId, await task('In it', { dueDate: day(-1) }), list, 'part-of')
+  for (const list of [done, hidden]) await q.createEdge(userId, await task('In it', { dueDate: day(-1) }), list)
   assert.equal((await plan.replanDay(userId, TODAY, at('08:00'))).scheduled, 0)
   assert.deepEqual(await slots(), [])
 })
@@ -84,7 +84,7 @@ test('finished and hidden lists are left out of the plan', async () => {
 test("yesterday's planned slot never shows as today's", async () => {
   const id = await task('Missed', { dueDate: day(-1) })
   const b = await q.createNode(userId, 'TimeBlock', { date: day(-1), startTime: '10:00', endTime: '10:30', firmness: 'tentative' })
-  await q.createEdge(userId, b.id, id, 'scheduled-for')
+  await q.createEdge(userId, b.id, id)
   assert.equal((await screen()).of(id).time, null)
 })
 
@@ -141,7 +141,7 @@ test('a slot that passed unfinished is planned again; one in progress or set by 
   const mine = await task('Mine', { dueDate: TODAY })
   for (const [id, startTime, endTime] of [[missed, '09:00', '09:30'], [running, '11:45', '12:15']] as const) {
     const b = await q.createNode(userId, 'TimeBlock', { date: TODAY, startTime, endTime, firmness: 'tentative' })
-    await q.createEdge(userId, b.id, id, 'scheduled-for')
+    await q.createEdge(userId, b.id, id)
   }
   await time.setTaskTime(userId, mine, TODAY, { time: '08:00' })
   const run = await plan.replanDay(userId, TODAY, at('12:00'))
@@ -155,7 +155,7 @@ test('a slot that passed unfinished is planned again; one in progress or set by 
 test('a missed slot stays when there is no room left to move it to', async () => {
   const id = await task('Missed', { dueDate: TODAY, estimatedMinutes: 240 })
   const b = await q.createNode(userId, 'TimeBlock', { date: TODAY, startTime: '09:00', endTime: '13:00', firmness: 'tentative' })
-  await q.createEdge(userId, b.id, id, 'scheduled-for')
+  await q.createEdge(userId, b.id, id)
   const run = await plan.replanDay(userId, TODAY, at('23:30'))
   assert.equal(run.scheduled, 0)
   assert.equal((await screen()).of(id).time, '09:00')

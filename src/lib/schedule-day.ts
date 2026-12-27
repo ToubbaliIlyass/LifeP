@@ -409,7 +409,7 @@ async function placeSlot(userId: number, date: string, at: { startTime: string; 
   const block = await createNode(userId, 'TimeBlock', {
     date, startTime: at.startTime, endTime: at.endTime, autoScheduled: true, firmness: 'tentative',
   })
-  for (const id of taskIds) await createEdge(userId, block.id, id, 'scheduled-for', {})
+  for (const id of taskIds) await createEdge(userId, block.id, id)
   return block.id
 }
 

@@ -1,5 +1,6 @@
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
-import { createNode, createEdge, getNodeById, lastNodeId, restoreNode } from '@/lib/graph/queries'
+import { createNode, createEdge, lastNodeId, restoreEdge, restoreNode } from '@/lib/graph/queries'
+import { isStoredType } from '@/lib/db/tables'
 
 /**
  * Puts back a node that was just deleted, along with the edges cascaded away
@@ -8,7 +9,7 @@ import { createNode, createEdge, getNodeById, lastNodeId, restoreNode } from '@/
  * The node returns under the id it had, so everything that knows it by that id
  * (another device, a change still on its way) finds it again; under a new one
  * only if that id is taken, and then each surviving edge is rewired to it. Edges whose *other* end has since been
- * deleted are skipped rather than failing the whole restore: getting the node
+ * deleted, or has since been put somewhere else, are skipped rather than failing the whole restore: getting the node
  * back matters more than recovering every link.
  */
 export async function POST(request: Request) {
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
     slots?: Record<string, unknown>[]
   }
 
-  if (!body.type) return Response.json({ error: 'type is required' }, { status: 400 })
+  if (!isStoredType(body.type)) return Response.json({ error: 'type is required' }, { status: 400 })
 
   // Only an id the database has given out before: a made-up one could use up every id there is.
   const last = await lastNodeId()
@@ -38,20 +39,12 @@ export async function POST(request: Request) {
   for (const e of body.edges ?? []) {
     const sourceId = e.sourceId === body.previousId ? node.id : e.sourceId
     const targetId = e.targetId === body.previousId ? node.id : e.targetId
-
-    const [src, tgt] = await Promise.all([
-      sourceId === node.id ? node : getNodeById(user.id, sourceId),
-      targetId === node.id ? node : getNodeById(user.id, targetId),
-    ])
-    if (!src || !tgt) continue
-
-    await createEdge(user.id, sourceId, targetId, e.type, e.properties ?? {})
-    restoredEdges++
+    if (await restoreEdge(user.id, sourceId, targetId)) restoredEdges++
   }
 
   for (const slot of node.type === 'Task' && Array.isArray(body.slots) ? body.slots : []) {
     const block = await createNode(user.id, 'TimeBlock', slot)
-    await createEdge(user.id, block.id, node.id, 'scheduled-for')
+    await createEdge(user.id, block.id, node.id)
   }
 
   return Response.json({ ok: true, node, restoredEdges })

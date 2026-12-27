@@ -40,7 +40,7 @@ export async function createStarterProject(userId: number, today: string): Promi
       notes: step.notes,
       ...(step.today ? { dueDate: today } : {}),
     })
-    await createEdge(userId, task.id, project.id, 'part-of')
+    await createEdge(userId, task.id, project.id)
   }
   return true
 }

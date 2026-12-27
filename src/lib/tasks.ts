@@ -146,9 +146,8 @@ async function carryLists(userId: number, from: number, to: number) {
   const lists = new Set((await getNodes(userId, { types: ['Project', 'Goal'] })).map((n) => n.id))
   for (const e of await getEdges(userId)) {
     if (e.type === 'scheduled-for') continue
-    const edge = (e.properties ?? {}) as Props
-    if (e.sourceId === from && lists.has(e.targetId)) await createEdge(userId, to, e.targetId, e.type, edge)
-    else if (e.targetId === from && lists.has(e.sourceId)) await createEdge(userId, e.sourceId, to, e.type, edge)
+    if (e.sourceId === from && lists.has(e.targetId)) await createEdge(userId, to, e.targetId)
+    else if (e.targetId === from && lists.has(e.sourceId)) await createEdge(userId, e.sourceId, to)
   }
 }
 
@@ -166,7 +165,7 @@ async function carryTime(userId: number, from: number, to: number, day: string, 
   const usual = set.find(({ p }) => p.date === day) ?? set.find(({ p }) => p.date === today)
   if (!usual) return
   const block = await createNode(userId, 'TimeBlock', { date: next, startTime: usual.p.startTime, endTime: usual.p.endTime, firmness: 'hard', autoScheduled: false })
-  await createEdge(userId, block.id, to, 'scheduled-for')
+  await createEdge(userId, block.id, to)
 }
 const withId = (n: Node) => ({ id: n.id, p: propsOf(n) })
 

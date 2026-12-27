@@ -34,6 +34,7 @@ let users: typeof import('@/lib/db/users')
 let conv: typeof import('@/lib/db/convert')
 let bak: typeof import('@/lib/db/backup')
 let crypt: typeof import('@/lib/crypt')
+let tables: typeof import('@/lib/db/tables')
 let devUser = 0
 
 async function migrated(at: string) {
@@ -53,6 +54,7 @@ before(async () => {
   conv = await import('@/lib/db/convert')
   bak = await import('@/lib/db/backup')
   crypt = await import('@/lib/crypt')
+  tables = await import('@/lib/db/tables')
   devUser = (await (await import('@/lib/auth/getCurrentUser')).getCurrentUser())!.id
 })
 beforeEach(() => stage('write'))
@@ -62,10 +64,23 @@ let people = 0
 const newUser = async () => (await users.createUser({ name: `Person ${++people}`, authId: `auth-${people}`, email: `p${people}@example.com` })).id
 const raw = async (table: string, column: string, id: number) =>
   String((await client.execute({ sql: `select ${column} as v from ${table} where id = ?`, args: [id] })).rows[0].v)
-const setRaw = (table: string, column: string, id: number, v: string) => client.execute({ sql: `update ${table} set ${column} = ? where id = ?`, args: [v, id] })
-const rawProps = async (id: number) => JSON.parse(await raw('nodes', 'properties', id)) as Record<string, unknown>
+const specOf = async (id: number) => tables.ofKind(await raw('items', 'kind', id))
+/** A thing's properties as they are stored, not opened. */
+async function rawProps(id: number): Promise<Record<string, unknown>> {
+  const x = await specOf(id)
+  const row = (await client.execute({ sql: `select * from ${x.name} where id = ?`, args: [id] })).rows[0]
+  return tables.toProps(x, Object.fromEntries(Object.entries(x.columns).map(([key, c]) => [key, row[c.name]])))
+}
+/** Written over them, behind the app's back. */
+async function setProps(id: number, props: Record<string, unknown>) {
+  const x = await specOf(id)
+  const set = Object.entries(tables.toRow(x, props))
+  await client.execute({ sql: `update ${x.name} set ${set.map(([key]) => `${x.columns[key].name} = ?`).join(', ')} where id = ?`, args: [...set.map(([, v]) => v as string | null), id] })
+}
 const propsOf = async (userId: number, id: number) => (await q.getNodeById(userId, id))!.properties as Record<string, unknown>
-const keyRows = async (userId: number) => (await client.execute({ sql: "select id from nodes where user_id = ? and type = 'DataKey'", args: [userId] })).rows.length
+const keyRows = async (userId: number) => (await client.execute({ sql: 'select 1 from data_keys where user_id = ?', args: [userId] })).rows.length
+const wrappedOf = async (userId: number) => String((await client.execute({ sql: 'select wrapped from data_keys where user_id = ?', args: [userId] })).rows[0].wrapped)
+const named = async (userId: number, name: string) => (await q.getNodes(userId)).filter((n) => (n.properties as { name?: string }).name === name)
 const sealedText = (v: unknown) => typeof v === 'string' && v.startsWith('\u0001e1.')
 
 test('every field is stored encrypted and read back with its type, except the listed ones', async () => {
@@ -81,11 +96,11 @@ test('every field is stored encrypted and read back with its type, except the li
   const token = await q.createNode(u, 'ApiToken', { name: 'laptop', hash: 'abc', prefix: 'acture_x' })
   assert.equal((await rawProps(token.id)).hash, 'abc')
   assert.ok(sealedText((await rawProps(token.id)).name))
-  const other = await q.createNode(u, 'Note', { title: 'x' })
-  const e = await q.createEdge(u, n.id, other.id, 'about', { why: 'because' })
-  assert.ok(sealedText((JSON.parse(await raw('edges', 'properties', e.id)) as { why: string }).why))
-  assert.deepEqual((await q.getEdges(u))[0].properties, { why: 'because' })
-  assert.equal((await q.searchNodes(u, 'secret t')).length, 1)
+  for (const [type, fact] of [['Memory', { text: 'Prefers mornings', category: 'preference', source: 'chat' }], ['AvailabilityRule', { kind: 'busy', days: [1], start: '09:00', end: '17:00' }], ['ActivitySignal', { kind: 'done', itemId: n.id, name: 'Gym' }]] as const) {
+    const kept = await q.createNode(u, type, fact)
+    assert.deepEqual(await propsOf(u, kept.id), fact)
+    assert.ok(Object.values(await rawProps(kept.id)).every(sealedText), type)
+  }
 })
 
 test('text that looks encrypted comes back as it was, in every stage', async () => {
@@ -114,20 +129,20 @@ test('a value moved to another field, row or user does not open, and nothing is 
     [one.id, { ...s1, name: s2.name }, 'a value bound to another row'],
     [one.id, { ...s1, name: '\u0001e1.zz' }, 'damaged'],
   ] as const) {
-    await setRaw('nodes', 'properties', id, JSON.stringify(props))
+    await setProps(id, props)
     await assert.rejects(q.getNodes(a), crypt.CryptError, why)
     await assert.rejects(q.getNodeById(a, id), crypt.CryptError, why)
     await assert.rejects(q.updateNode(a, id, { name: 'over' }), crypt.CryptError, why)
     assert.deepEqual(await rawProps(id), props, `${why}: left as it was`)
   }
-  await setRaw('nodes', 'properties', one.id, JSON.stringify(s1))
+  await setProps(one.id, s1)
   assert.equal((await propsOf(a, one.id)).name, 'One')
 })
 
 test('a wrong or missing key stops reads and writes', async () => {
   const u = await newUser()
   const n = await q.createNode(u, 'Task', { name: 'Kept' })
-  const before = await raw('nodes', 'properties', n.id)
+  const before = await rawProps(n.id)
   for (const [s, key] of [['write', KEY_B], ['read', KEY_B], ['none', KEY_A]] as const) {
     stage(s, key)
     await assert.rejects(q.getNodes(u), crypt.CryptError)
@@ -142,8 +157,8 @@ test('a wrong or missing key stops reads and writes', async () => {
     stage(s, KEY_B)
     await assert.rejects(q.createNode(u, 'Task', { name: 'new' }), crypt.CryptError, s)
   }
-  assert.equal((await client.execute({ sql: "select count(*) as n from nodes where user_id = ? and type = 'Task'", args: [u] })).rows[0].n, 1)
-  assert.equal(await raw('nodes', 'properties', n.id), before)
+  assert.equal((await client.execute({ sql: "select count(*) as n from todos where user_id = ?", args: [u] })).rows[0].n, 1)
+  assert.deepEqual(await rawProps(n.id), before)
 })
 
 test('with no key and nothing encrypted it is all plain, as before', async () => {
@@ -183,29 +198,20 @@ test('a data key from a transaction that was rolled back is never used again', a
   await assert.rejects(inTransaction(async () => { await q.createNode(u, 'Task', { name: 'gone' }); throw new Error('no') }), /no/)
   assert.equal(await keyRows(u), 0)
   const n = await q.createNode(u, 'Task', { name: 'stays' })
-  const stored = String((JSON.parse(String((await client.execute({ sql: "select properties from nodes where user_id = ? and type = 'DataKey'", args: [u] })).rows[0].properties)) as { wrapped: string }).wrapped)
-  const key = crypt.unwrapKey(u, stored)
-  assert.equal(crypt.unseal(key, { userId: u, table: 'nodes', field: 'name' }, String((await rawProps(n.id)).name)), 'stays')
+  const key = crypt.unwrapKey(u, await wrappedOf(u))
+  assert.equal(crypt.unseal(key, { userId: u, table: 'todos', field: 'name' }, String((await rawProps(n.id)).name)), 'stays')
 })
 
 test('the key record is never listed, found, changed or deleted, and survives Start over', async () => {
   const u = await newUser()
   await q.createNode(u, 'Task', { name: 'x' })
-  const id = Number((await client.execute({ sql: "select id from nodes where user_id = ? and type = 'DataKey'", args: [u] })).rows[0].id)
-  const before = await raw('nodes', 'properties', id)
-  assert.ok(!(await q.getNodes(u)).some((n) => n.type === 'DataKey'))
+  const before = await wrappedOf(u)
+  assert.deepEqual((await q.getNodes(u)).map((n) => n.type), ['Task'])
   assert.deepEqual(await q.getNodes(u, { type: 'DataKey' }), [])
-  assert.equal(await q.getNodeById(u, id), undefined)
-  assert.equal((await q.searchNodes(u, 'wrapped')).length, 0)
-  await q.deleteNode(u, id)
-  assert.equal(await q.updateNode(u, id, {}), undefined)
-  assert.equal(await q.setNodeType(u, id, 'Task'), undefined)
   await assert.rejects(q.createNode(u, 'DataKey', {}))
-  const task = (await q.getNodes(u))[0]
-  await assert.rejects(q.setNodeType(u, task.id, 'DataKey'))
   await q.clearGraph(u, [])
   assert.equal((await q.getNodes(u)).length, 0)
-  assert.equal(await raw('nodes', 'properties', id), before)
+  assert.equal(await wrappedOf(u), before)
 })
 
 test('patches of different fields from one read both land, and unchanged fields are not rewritten', async () => {
@@ -306,15 +312,11 @@ test('the outbox, delete and restore, settings, archive, push retry, tokens and 
   await props.rejectProposal(second.id, u, 'not today')
   assert.equal((await props.getRecentRejections(u))[0].rejectionReason, 'not today')
   assert.ok(sealedText(await raw('proposals', 'rejection_reason', second.id)))
-
-  const { createNodeType, getNodeTypes } = await import('@/lib/db/node-types')
-  await createNodeType(u, 'Recipe', { fields: ['grandmother'] })
-  assert.deepEqual((await getNodeTypes(u)).find((x) => x.name === 'Recipe')!.schema, { fields: ['grandmother'] })
 })
 
 test('export is readable, and old and new exports import', async () => {
   const u = devUser
-  await q.createNode(u, 'Note', { title: 'Exported words' })
+  await q.createNode(u, 'Memory', { text: 'Exported words' })
   const exported = await (await (await import('@/app/api/export/route')).GET()).text()
   assert.ok(exported.includes('Exported words'))
   assert.ok(!exported.includes('\\u0001') && !exported.includes('DataKey') && !exported.includes('wrapped'))
@@ -322,27 +324,30 @@ test('export is readable, and old and new exports import', async () => {
   const send = (body: unknown) => POST(new Request('http://a', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }))
   const before = (await q.getNodes(u)).length
   assert.equal((await send(exported)).status, 200)
-  assert.equal((await q.getNodes(u)).length, before + (JSON.parse(exported) as { nodes: unknown[] }).nodes.length)
-  const old = { version: 1, nodes: [{ id: 1, type: 'Note', properties: { title: 'From an old export' } }, { id: 2, type: 'DataKey', properties: { wrapped: 'x' } }], edges: [], nodeTypes: [] }
-  assert.equal((await send(old)).status, 200)
+  // All but the settings: the ones here are in use.
+  assert.equal((await q.getNodes(u)).length, before + (JSON.parse(exported) as { nodes: { type: string }[] }).nodes.filter((n) => n.type !== 'Settings').length)
+  const old = { version: 1, nodes: [{ id: 1, type: 'Task', properties: { name: 'From an old export' } }, { id: 2, type: 'DataKey', properties: { wrapped: 'x' } }, { id: 3, type: 'Note', properties: { title: 'n' } }, { id: 4, type: 'Goal', properties: { name: 'Old area' } }, { id: 5, type: 'Project', properties: { name: 'Old project' } }], edges: [{ sourceId: 1, targetId: 4, type: 'supports' }, { sourceId: 1, targetId: 5, type: 'part-of' }, { sourceId: 3, targetId: 1, type: 'about' }], nodeTypes: [] }
+  assert.deepEqual((await (await send(old)).json()).skipped, { DataKey: 1, Note: 1 })
   assert.equal(await keyRows(u), 1)
-  const imported = (await q.searchNodes(u, 'From an old export'))[0]
-  assert.ok(sealedText((await rawProps(imported.id)).title))
+  const [imported] = await named(u, 'From an old export')
+  assert.ok(sealedText((await rawProps(imported.id)).name))
+  const [project] = await named(u, 'Old project')
+  assert.deepEqual((await q.getEdges(u, { sourceId: imported.id })).map((e) => e.targetId), [project.id], 'in both a project and an area: the project')
 })
 
 test('the master key can be rotated and the old one dropped', async () => {
   const u = await newUser()
   const n = await q.createNode(u, 'Task', { name: 'Before rotation' })
-  const stored = await raw('nodes', 'properties', n.id)
+  const stored = await rawProps(n.id)
   stage('write', KEY_B, KEY_A)
   assert.equal((await propsOf(u, n.id)).name, 'Before rotation')
   assert.ok(await conv.rewrap(client) > 0)
   assert.equal(await conv.rewrap(client), 0)
   stage('write', KEY_B)
   assert.equal((await propsOf(u, n.id)).name, 'Before rotation')
-  assert.equal(await raw('nodes', 'properties', n.id), stored, 'the values themselves do not change')
+  assert.deepEqual(await rawProps(n.id), stored, 'the values themselves do not change')
   // The old key alone no longer opens the stored data key (a running process keeps what it already opened until restarted).
-  const wrapped = (JSON.parse(String((await client.execute({ sql: "select properties from nodes where user_id = ? and type = 'DataKey'", args: [u] })).rows[0].properties)) as { wrapped: string }).wrapped
+  const wrapped = await wrappedOf(u)
   stage('write', KEY_A)
   assert.throws(() => crypt.unwrapKey(u, wrapped), crypt.CryptError)
   stage('write', KEY_A, KEY_B)
@@ -352,7 +357,6 @@ test('the master key can be rotated and the old one dropped', async () => {
 /** Everything in the database as the app sees it. */
 async function everything() {
   const out: Record<string, unknown> = {}
-  const { getNodeTypes } = await import('@/lib/db/node-types')
   const props = await import('@/lib/db/proposals')
   for (const row of (await client.execute('select id from users order by id')).rows) {
     const u = Number(row.id)
@@ -361,7 +365,6 @@ async function everything() {
       user: await users.getUserById(u),
       nodes: await q.getNodes(u),
       edges: await q.getEdges(u),
-      types: await getNodeTypes(u),
       proposals: await Promise.all(ids.map((p) => props.getProposalById(Number(p.id), u))),
     }
   }
@@ -370,7 +373,7 @@ async function everything() {
 const left = async (mode: 'encrypt' | 'decrypt') => Object.values(await conv.survey(client, mode)).reduce((a, c) => a + c.values, 0)
 
 /** A title in every place content is kept, to look for in the file afterwards. */
-const MARKERS = ['zqTitle', 'zqEdge', 'zqSummary', 'zqOperation', 'zqRejection', 'zqResult', 'zqReceipt', 'zqRetry', 'zqAbout', 'zqTokenName', 'zqPerson', 'zqSchema', 'zqMail']
+const MARKERS = ['zqTitle', 'zqMemory', 'zqSummary', 'zqOperation', 'zqRejection', 'zqResult', 'zqReceipt', 'zqRetry', 'zqAbout', 'zqTokenName', 'zqPerson', 'zqExtra', 'zqMail']
 const onDisk = () => {
   const bytes = Buffer.concat(readdirSync(dir).filter((f) => f.startsWith('test.db')).map((f) => readFileSync(join(dir, f))))
   return MARKERS.filter((m) => bytes.includes(m))
@@ -380,8 +383,9 @@ async function plant() {
   stage('none')
   const u = (await users.createUser({ name: 'zqPerson', authId: `auth-planted-${++people}`, email: 'zqMail@example.com' })).id
   const a = await q.createNode(u, 'Task', { name: 'zqTitle', notes: null, n: 1 })
-  const b = await q.createNode(u, 'Note', { title: 'b' })
-  await q.createEdge(u, a.id, b.id, 'about', { why: 'zqEdge' })
+  const b = await q.createNode(u, 'Goal', { name: 'b' })
+  await q.createEdge(u, a.id, b.id)
+  await q.createNode(u, 'Memory', { text: 'zqMemory', category: 'fact', source: 'chat', aFieldOfItsOwn: 'zqExtra' })
   const props = await import('@/lib/db/proposals')
   const p = await props.createProposal(u, 'zqSummary', [{ kind: 'createNode', type: 'Task', properties: { name: 'zqOperation' } }])
   await props.rejectProposal(p.id, u, 'zqRejection')
@@ -392,8 +396,7 @@ async function plant() {
   const device = await q.createNode(u, 'PushDevice', { endpoint: 'https://push.example/planted', keys: { p256dh: 'p', auth: 'a' } })
   await q.appendToList(u, device.id, 'PushDevice', 'retry', { payload: { title: 'zqRetry' }, until: 1 })
   await (await import('@/lib/settings')).writeSettings(u, { profile: { name: '', about: 'zqAbout', tone: 'gentle' } })
-  await q.createNode(u, 'ApiToken', { name: 'zqTokenName', hash: 'h-planted', prefix: 'acture_' })
-  await (await import('@/lib/db/node-types')).createNodeType(u, 'Planted', { fields: ['zqSchema'] })
+  await q.createNode(u, 'ApiToken', { name: 'zqTokenName', hash: `h-planted-${u}`, prefix: 'acture_' })
   return u
 }
 
@@ -413,7 +416,7 @@ test('a backup restores into an empty database exactly, and is checked before a 
     await assert.rejects(bak.restore(client, file), /not empty/)
     const fresh = await migrated(`file:${join(out, 'restored.db')}`)
     assert.deepEqual(await bak.restore(fresh, file), rows)
-    for (const t of ['users', 'nodes', 'edges', 'node_types', 'proposals', 'sqlite_sequence']) {
+    for (const t of ['users', 'proposals', 'data_keys', 'items', ...tables.TABLE_SPECS.map((x) => x.name)]) {
       const all = async (c: Client) => JSON.stringify((await c.execute(`select * from ${t} order by 1`)).rows)
       assert.equal(await all(fresh), await all(client), t)
     }
@@ -428,7 +431,7 @@ test('converting: stopped halfway and resumed, edited while it runs, nothing los
   stage('none', KEY_A)
   stage('write')
   const before = await everything()
-  const stamps = async () => JSON.stringify((await client.execute("select id, updated_at from nodes where type <> 'DataKey' order by id")).rows)
+  const stamps = async () => JSON.stringify((await client.execute(tables.TABLE_SPECS.map((x) => `select id, updated_at from ${x.name}`).join(' union all ') + ' order by id')).rows)
   const at = await stamps()
   const waiting = await left('encrypt')
   assert.ok(waiting > 20)
@@ -443,17 +446,17 @@ test('converting: stopped halfway and resumed, edited while it runs, nothing los
 
   // Edit each of this user's to-dos at the worst moment: after it is read, before it is written.
   const task = (await q.getNodes(u, { type: 'Task' }))[0]
-  await setRaw('nodes', 'properties', task.id, JSON.stringify({ name: 'zqTitle', notes: null, n: 1 }))
+  await setProps(task.id, { name: 'zqTitle', notes: null, n: 1 })
   let edited = false
   const counts = await conv.convert(client, 'encrypt', {
     size: 2,
     between: async (table, id) => {
-      if (table !== 'nodes' || id !== task.id || edited) return
+      if (table !== 'todos' || id !== task.id || edited) return
       edited = true
       await q.patchNode(u, (await q.getNodeById(u, id))!, { name: 'zqTitle', notes: 'edited during conversion', n: 1 })
     },
   })
-  assert.ok(edited && counts.nodes.retried === 1)
+  assert.ok(edited && counts.todos.retried === 1)
   assert.equal(await left('encrypt'), 0)
   assert.equal((await propsOf(u, task.id)).notes, 'edited during conversion')
   assert.deepEqual(await conv.convert(client, 'encrypt'), Object.fromEntries(Object.keys(counts).map((k) => [k, { rows: 0, values: 0, retried: 0 }])))
@@ -475,13 +478,13 @@ test('converting: stopped halfway and resumed, edited while it runs, nothing los
 test('a damaged value stops a conversion, which writes nothing over it', async () => {
   const u = await newUser()
   const n = await q.createNode(u, 'Task', { name: 'x' })
-  const good = await raw('nodes', 'properties', n.id)
-  const bad = good.replace(/.{6}"}$/, 'AAAAAA"}')
-  await setRaw('nodes', 'properties', n.id, bad)
+  const good = await rawProps(n.id)
+  const bad = { name: String(good.name).replace(/.{6}$/, 'AAAAAA') }
+  await setProps(n.id, bad)
   await assert.rejects(conv.survey(client, 'decrypt'), crypt.CryptError)
   await assert.rejects(conv.convert(client, 'decrypt'), crypt.CryptError)
-  assert.equal(await raw('nodes', 'properties', n.id), bad)
-  await setRaw('nodes', 'properties', n.id, good)
+  assert.deepEqual(await rawProps(n.id), bad)
+  await setProps(n.id, good)
 })
 
 // Last: it unlinks every user.

@@ -66,7 +66,7 @@ const blocksOf = async (id: number) => {
 const daily = (extra: Props) => q.createNode(userId, 'Task', { name: 'Water plants', status: 'todo', recurrence: { frequency: 'daily' }, ...extra })
 const blockFor = async (taskId: number, props: Props) => {
   const b = await q.createNode(userId, 'TimeBlock', props)
-  await q.createEdge(userId, b.id, taskId, 'scheduled-for')
+  await q.createEdge(userId, b.id, taskId)
   return b
 }
 /** The day the next round lands on, ticking one due `dueDate` when it is `today`. */
@@ -98,7 +98,7 @@ test('a round already done today is not made again by ticking an older one', asy
 test('the next round keeps the list and the time set by hand, and drops what was for this round only', async () => {
   const project = await q.createNode(userId, 'Project', { name: 'House', status: 'active' })
   const t = await daily({ dueDate: '2026-12-02', headingId: 'h1', snoozedUntil: '2026-12-02T10:00', remindAt: '2026-12-02T09:00', remindersSent: ['x'], reminder: '08:00' })
-  await q.createEdge(userId, t.id, project.id, 'part-of')
+  await q.createEdge(userId, t.id, project.id)
   await blockFor(t.id, { date: '2026-12-02', startTime: '08:00', endTime: '08:45', firmness: 'hard' })
 
   const r = await tasks.setTaskStatus(userId, t.id, 'done', '2026-12-02')
@@ -209,28 +209,6 @@ test('an import that fails halfway leaves nothing behind', async () => {
   assert.equal((await q.getNodes(userId)).length, before)
 })
 
-test('the identities migration keeps who someone is becoming as a goal memory', async () => {
-  const { createClient } = await import('@libsql/client')
-  const { readFileSync } = await import('node:fs')
-  const db = createClient({ url: process.env.TURSO_DATABASE_URL! })
-  // That SQL ran on data written before encryption, which it can read: written plain here.
-  const writes = process.env.ACTURE_ENCRYPT_WRITES
-  delete process.env.ACTURE_ENCRYPT_WRITES
-  const runnerNode = await q.createNode(userId, 'Identity', { name: 'a runner', hue: 2 })
-  await q.createNode(userId, 'Identity', { name: '  ' })
-  const area = await q.createNode(userId, 'Goal', { name: 'Health' })
-  await q.createEdge(userId, runnerNode.id, area.id, 'counts')
-  // Already applied to this database when it was set up, so run its statements again by hand.
-  const sql = readFileSync(join(process.cwd(), 'drizzle/0005_identities_to_memories.sql'), 'utf8')
-  for (const st of sql.split('--> statement-breakpoint')) await db.execute(st)
-  if (writes) process.env.ACTURE_ENCRYPT_WRITES = writes
-  const all = await q.getNodes(userId)
-  assert.equal(all.filter((n) => n.type === 'Identity').length, 0)
-  const goals = all.filter((n) => n.type === 'Memory').map((n) => n.properties)
-  assert.deepEqual(goals, [{ text: 'Wants to become a runner', category: 'goal', source: 'chat' }])
-  assert.equal((await q.getEdges(userId)).filter((e) => e.sourceId === runnerNode.id).length, 0)
-})
-
 test('two devices changing different fields of one to-do at once both keep their change', async () => {
   const read = await q.createNode(userId, 'Task', { name: 'Shared', notes: 'old', tags: ['a'] })
   await q.patchNode(userId, read, { name: 'Shared', notes: 'phone', tags: ['a'] })
@@ -247,9 +225,36 @@ test('the version moves with every edit, also one stamped earlier than the lates
   await q.updateNode(userId, b.id, { name: 'B2' })
   const before = await versionOf(userId)
   assert.equal(await versionOf(userId), before)
-  await getDb().run(sql`update nodes set updated_at = '2025-06-01T10:00:00.000Z' where id = ${a.id}`)
+  await getDb().run(sql`update todos set updated_at = '2025-06-01T10:00:00.000Z' where id = ${a.id}`)
   const between = await versionOf(userId)
   assert.notEqual(between, before)
-  await getDb().run(sql`update nodes set updated_at = '2025-06-01T10:00:00.001Z' where id = ${a.id}`)
+  await getDb().run(sql`update todos set updated_at = '2025-06-01T10:00:00.001Z' where id = ${a.id}`)
   assert.notEqual(await versionOf(userId), between, 'a millisecond is enough')
+})
+
+test('the version moves when something is put in another list, though it is not an edit', async () => {
+  const { versionOf } = await import('@/lib/sync-version')
+  const [t, a, b] = [await q.createNode(userId, 'Task', { name: 'Moves' }), await q.createNode(userId, 'Project', { name: 'A' }), await q.createNode(userId, 'Project', { name: 'B' })]
+  await q.createEdge(userId, t.id, a.id)
+  const before = await versionOf(userId)
+  await new Promise((r) => setTimeout(r, 3))
+  await q.createEdge(userId, t.id, b.id)
+  assert.notEqual(await versionOf(userId), before)
+  assert.equal((await q.getNodeById(userId, t.id))!.updatedAt, t.updatedAt)
+})
+
+test('things made at the same moment in one transaction each get an id of their own', async () => {
+  const { getDb, inTransaction } = await import('@/lib/db')
+  const { sql } = await import('drizzle-orm')
+  const kinds = ['Task', 'Memory', 'Task', 'Event', 'Memory']
+  const made = await inTransaction(() => Promise.all([
+    ...kinds.map((type, i) => q.createNode(userId, type, { name: `together ${i}` })),
+    q.insertNodeUnlessExists(userId, 'PushDevice', { endpoint: 'https://push.example/t' }, 'endpoint'),
+    q.insertNodeUnlessExists(userId, 'PushDevice', { endpoint: 'https://push.example/t' }, 'endpoint'),
+  ]))
+  assert.equal(new Set(made.slice(0, 5).map((n) => n!.id)).size, 5)
+  for (const [i, type] of kinds.entries()) assert.equal((await q.getNodeById(userId, made[i]!.id))?.type, type)
+  assert.equal((await q.getNodes(userId, { type: 'PushDevice' })).length, 1)
+  const [{ n }] = await getDb().all<{ n: number }>(sql`select count(*) as n from items where user_id = ${userId}`)
+  assert.equal(n, (await q.getNodes(userId)).length, 'no id is held by nothing')
 })

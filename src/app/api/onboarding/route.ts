@@ -99,7 +99,7 @@ export async function POST(request: Request) {
     // later by a model reading two names side by side.
     const goalId = typeof project.goal === 'number' ? goalIdByIndex[project.goal] : undefined
     if (goalId) {
-      await createEdge(user.id, node.id, goalId, 'supports', {})
+      await createEdge(user.id, node.id, goalId)
       created.links++
     }
   }
@@ -144,7 +144,7 @@ export async function POST(request: Request) {
       ...(linked ? { courseNodeId: linked.id } : {}),
     })
     if (linked) {
-      await createEdge(user.id, event.id, linked.id, 'part-of', {})
+      await createEdge(user.id, event.id, linked.id)
       created.links++
     }
     created.commitments++
@@ -177,7 +177,7 @@ export async function POST(request: Request) {
      */
     const routineGoalId = typeof h.goal === 'number' ? goalIdByIndex[h.goal] : undefined
     if (routineGoalId) {
-      await createEdge(user.id, node.id, routineGoalId, 'supports', {})
+      await createEdge(user.id, node.id, routineGoalId)
       created.links++
     }
 

@@ -36,7 +36,6 @@ export async function PATCH(
 
     let ops = stored
     let done: Awaited<ReturnType<typeof finishProposal>>
-    let schemaEvolved = false
     try {
       // What it points at may have changed since it was suggested.
       const stale = await staleOperations(user.id, stored, proposal.createdAt)
@@ -58,13 +57,12 @@ export async function PATCH(
        * and nothing is ever half there. A crash does the same.
        */
       const run = await inTransaction(async () => {
-        const executed = await executeBatch(user.id, ops, proposal.schemaVersion)
+        const executed = await executeBatch(user.id, ops)
         const finished = await finishProposal(id, user.id, executed.result)
         if (!finished) throw new Error('This proposal was taken by something else.')
-        return { finished, schemaEvolved: executed.schemaEvolved }
+        return finished
       })
-      done = run.finished
-      schemaEvolved = run.schemaEvolved
+      done = run
     } catch (error) {
       // Nothing was written. It waits again, to be retried or dismissed.
       logger.warn('proposal_failed', { id, message: error instanceof Error ? error.message : String(error) })
@@ -89,7 +87,7 @@ export async function PATCH(
         logger.warn('replan_after_approve_failed', { message: error instanceof Error ? error.message : String(error) })
       }
     }
-    return Response.json({ ok: true, proposal: done ?? proposal, schemaEvolved, planned })
+    return Response.json({ ok: true, proposal: done ?? proposal, planned })
   }
 
   if (body.action === 'reject') {

@@ -204,7 +204,7 @@ async function reflectOnCalendar(
   }
 
   const block = await createNode(userId, 'TimeBlock', { date, ...times })
-  await createEdge(userId, block.id, item.id, 'scheduled-for', {})
+  await createEdge(userId, block.id, item.id)
   return 'created'
 }
 

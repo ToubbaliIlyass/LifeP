@@ -39,6 +39,6 @@ export async function POST(request: Request) {
     ...(frequency !== 'once' && typeof body.until === 'string' && DATE.test(body.until) ? { until: body.until } : {}),
   })
   const list = typeof body.listId === 'number' ? await getNodeById(user.id, body.listId) : undefined
-  if (list && (list.type === 'Project' || list.type === 'Goal')) await createEdge(user.id, node.id, list.id, 'part-of')
+  if (list && (list.type === 'Project' || list.type === 'Goal')) await createEdge(user.id, node.id, list.id)
   return Response.json({ ok: true, id: node.id })
 }

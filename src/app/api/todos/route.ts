@@ -101,7 +101,7 @@ export async function POST(request: Request) {
   if (kind === 'project') {
     const node = await createNode(user.id, 'Project', { name: title, status: 'active', ...(tags.length ? { tags } : {}), ...order })
     const area = typeof body.areaId === 'number' ? await getNodeById(user.id, body.areaId) : undefined
-    if (area?.type === 'Goal') await createEdge(user.id, node.id, area.id, 'part-of')
+    if (area?.type === 'Goal') await createEdge(user.id, node.id, area.id)
     return Response.json({ ok: true, id: node.id })
   }
 
@@ -134,7 +134,7 @@ export async function POST(request: Request) {
 
   const list = typeof body.listId === 'number' ? await getNodeById(user.id, body.listId) : undefined
   if (list && (list.type === 'Project' || list.type === 'Goal')) {
-    await createEdge(user.id, node.id, list.id, 'part-of')
+    await createEdge(user.id, node.id, list.id)
   }
 
   return Response.json({ ok: true, id: node.id })

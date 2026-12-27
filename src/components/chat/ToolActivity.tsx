@@ -128,16 +128,14 @@ export function ToolActivity({ part, onReviewProposals, onOpenDay }: ToolActivit
   }
   if (name === 'proposePlan') return <Row icon={doing('planning')} faint>Making a plan…</Row>
 
-  if (name === 'batchPropose' || name === 'deleteNode' || name === 'proposeNodeType') {
+  if (name === 'batchPropose' || name === 'deleteNode') {
     const ops = Array.isArray(input.operations) ? (input.operations as BatchOperation[]) : []
     const summary =
       typeof input.summary === 'string'
         ? input.summary
         : name === 'deleteNode'
           ? `Delete node ${input.nodeId ?? ''}`
-          : name === 'proposeNodeType'
-            ? `New node type: ${input.name ?? ''}`
-            : 'Preparing a suggestion…'
+          : 'Preparing a suggestion…'
 
     if (pending) {
       return (

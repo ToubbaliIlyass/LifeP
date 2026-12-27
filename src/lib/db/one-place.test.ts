@@ -14,7 +14,7 @@ const ALLOWED = [
   // Counts, ids and times only: no content.
   /^src\/lib\/sync-version\.ts$/,
   // The demo sample, and the two tools that work on the database as it is stored.
-  /^scripts\/(seed|encrypt-data|backup-data)\.ts$/,
+  /^scripts\/(seed|encrypt-data|backup-data|move-to-tables)\.ts$/,
   /\.test\.tsx?$/,
 ]
 

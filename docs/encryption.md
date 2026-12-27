@@ -5,7 +5,7 @@ Acture's server encrypts what you write before it is saved to the database. This
 ## How it works
 
 - AES-256-GCM (`node:crypto`), a new random 96-bit nonce per value, full 128-bit tag.
-- Each user has a random 256-bit **data key**. It is stored in the database only wrapped (encrypted) by the **master key**, in a hidden `nodes` row of type `DataKey`. No migration is needed.
+- Each user has a random 256-bit **data key**. It is stored in the database only wrapped (encrypted) by the **master key**, in the `data_keys` table.
 - The **master key** is an environment variable on the server, never in the database or the repository.
 - Each value is bound to its user, table and field name, and to its row when the row id is known at the time of writing (updates, restores, conversion). A value moved elsewhere does not open. A value written by an insert is not bound to a row, so someone who can edit the database could swap it between rows of the same user and field without being noticed.
 - A stored value looks like `\u0001e1.<master key id>.<r|n>.<nonce>.<ciphertext+tag>`. The key id is the master key in use when it was written; after a rotation it is out of date and nothing relies on it.
@@ -13,11 +13,11 @@ Acture's server encrypts what you write before it is saved to the database. This
 
 ## What is protected
 
-Someone who gets a copy of the database (a leak, a stolen backup, a database token) without the master key cannot read: every value inside node and edge `properties` (titles, notes, dates, checklists, settings, memories, chat proposals' contents, outbox receipts including deleted items, waiting reminder texts, token names, push keys), proposal summaries, operations, rejection reasons and results, custom type schemas, and users' names and emails. A field added later is encrypted by default.
+Someone who gets a copy of the database (a leak, a stolen backup, a database token) without the master key cannot read: every content column and `extra` (titles, notes, dates, checklists, settings, memories, chat proposals' contents, outbox receipts including deleted items, waiting reminder texts, token names, push keys), proposal summaries, operations, rejection reasons and results, and users' names and emails. A field added later is encrypted by default.
 
 ## What is not protected
 
-- **Readable in the database:** ids, counts, timestamps; node types (including custom type names), edge types, proposal status; property *names*; the approximate length of each value; `archivedAt` and `archiveKeep`; the outbox's change id and device-made id (`SyncOp.op`, `local`); the SHA-256 of each AI token; each device's push service address; the day the last morning summary was sent; the sign-in provider's user id.
+- **Readable in the database:** ids, counts, timestamps; what kind each thing is, what sits in what, proposal status; which fields are set; the approximate length of each value; `archivedAt` and `archiveKeep`; the outbox's change id and device-made id (`SyncOp.op`, `local`); the SHA-256 of each AI token; each device's push service address; the day the last morning summary was sent; the sign-in provider's user id.
 - **The server.** Anyone who controls the running server, its environment variables or the Vercel account can read everything.
 - **AI provider.** Text sent to Tuck, capture, transcription or a connected AI client reaches that provider readable.
 - **The device.** Changes waiting to be sent and drafts are kept in the browser's storage as plain text.
@@ -86,9 +86,9 @@ npx tsx scripts/encrypt-data.ts --decrypt --apply --backup <file>
 
 3. Run the dry run again: every count must be 0. Only then may the key be removed or an older build deployed.
 
-A build older than stage a does not know the `DataKey` rows: they would show in its export, could reach its AI context, and Start over would delete them. That is harmless once everything is decrypted, or delete them first (`delete from nodes where type = 'DataKey'`, only when every count is 0).
+A build from before the move to tables (docs/database.md) reads the old tables, not these: see "Going back" there.
 
-The `DataKey` rows stay. To turn encryption on again, use the same master key (with a different one, encrypted writes fail until those rows are deleted).
+The `data_keys` rows stay. To turn encryption on again, use the same master key (with a different one, encrypted writes fail until those rows are deleted).
 
 ## Rotating the master key
 
@@ -107,5 +107,5 @@ From the project folder, `npx tsx scripts/backup-data.ts --restore <file> --yes`
 ## For developers
 
 - Never move, rename or compute on stored values in SQL: they are bound to user, table and field name, and SQL sees ciphertext. A data migration has to run in code, through the query modules.
-- A new field is encrypted without doing anything. To let SQL read one, add it to `PLAIN_FIELDS` with the reason; data already stored under it stays encrypted.
+- A new field is encrypted without doing anything. To let SQL read one, add it to `PLAIN_FIELDS` (`src/lib/db/tables.ts`) with the reason; data already stored under it stays encrypted.
 - Run the suite with encryption on too: `ACTURE_MASTER_KEY=$(openssl rand -base64 32) ACTURE_ENCRYPT_WRITES=1 npm test`.

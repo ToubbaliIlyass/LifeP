@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { Client, InStatement, Row } from '@libsql/client'
 import { CryptError, escapePlain, isSealed, masterKeys, unescapePlain, unwrapKey, wrapKey, wrappedWith, type Place } from '@/lib/crypt'
-import { encryptValue, KEY_TYPE, mapProps, openValue } from '@/lib/db/sealed'
+import { encryptValue, mapProps, openValue } from '@/lib/db/sealed'
+import { isPlain, TABLE_SPECS } from '@/lib/db/tables'
 
 /*
  * Rows already stored, encrypted or decrypted where they are
@@ -11,14 +12,20 @@ import { encryptValue, KEY_TYPE, mapProps, openValue } from '@/lib/db/sealed'
  * again: it looks at what is stored and keeps no notes of its own.
  */
 
-type Kind = 'props' | 'json' | 'text'
+type Kind = 'props' | 'field' | 'json' | 'text'
+/** `type`: what the things in it are, for which of their fields are plain. */
 interface Table { name: string; user: string; type?: string; columns: { column: string; field: string; kind: Kind }[] }
 const col = (column: string, kind: Kind, field = column) => ({ column, field, kind })
 
 export const TABLES: Table[] = [
-  { name: 'nodes', user: 'user_id', type: 'type', columns: [col('properties', 'props')] },
-  { name: 'edges', user: 'user_id', columns: [col('properties', 'props')] },
-  { name: 'node_types', user: 'user_id', columns: [col('schema', 'json')] },
+  ...TABLE_SPECS.map((x): Table => ({
+    name: x.name, user: 'user_id', type: x.type,
+    columns: [
+      // Read as { field: value }, so that a list encrypted item by item is seen as one (EACH_ITEM in sealed.ts).
+      ...x.fields.filter((f) => !isPlain(x.type, f)).map((f) => col(x.columns[f].name, 'field', f)),
+      col('extra', 'props'),
+    ],
+  })),
   { name: 'proposals', user: 'user_id', columns: [col('summary', 'text'), col('operations', 'json'), col('rejection_reason', 'text', 'rejectionReason'), col('execution_result', 'json', 'executionResult')] },
   { name: 'users', user: 'id', columns: [col('name', 'text'), col('email', 'text')] },
 ]
@@ -34,7 +41,7 @@ type Each = (place: Place, value: unknown) => Promise<unknown>
 async function walk(table: Table, row: Row, fn: Each): Promise<Record<string, unknown>> {
   const userId = Number(row[table.user])
   const rowId = Number(row.id)
-  const type = table.type ? String(row[table.type]) : null
+  const type = table.type ?? null
   const out: Record<string, unknown> = {}
   for (const c of table.columns) {
     const raw = row[c.column]
@@ -44,7 +51,9 @@ async function walk(table: Table, row: Row, fn: Each): Promise<Record<string, un
       try { value = JSON.parse(String(raw)) } catch { throw new CryptError(`row ${rowId} of ${table.name}: ${c.column} is not valid JSON`) }
     }
     const one = (field: string, v: unknown) => fn({ userId, table: table.name, field, rowId }, v)
-    out[c.column] = c.kind === 'props' ? await mapProps(type, value, one) : await one(c.field, value)
+    out[c.column] = c.kind === 'props' ? await mapProps(type, value, one)
+      : c.kind === 'field' ? (await mapProps(type, { [c.field]: value }, one) as Record<string, unknown>)[c.field]
+        : await one(c.field, value)
   }
   return out
 }
@@ -82,7 +91,7 @@ async function convertRow(table: Table, row: Row, mode: Mode): Promise<{ stateme
   }
 }
 
-const select = (table: Table) => `select * from ${table.name} where ${table.type ? `${table.type} <> '${KEY_TYPE}' and ` : ''}`
+const select = (table: Table) => `select * from ${table.name} where `
 
 async function* pages(client: Client, table: Table, size: number): AsyncGenerator<Row[]> {
   for (let after = 0; ;) {
@@ -162,9 +171,7 @@ export async function convert(client: Client, mode: Mode, opts: { size?: number;
 }
 
 const keyRows = async (client: Client) =>
-  (await client.execute({ sql: 'select id, user_id, properties from nodes where type = ? order by user_id, id', args: [KEY_TYPE] })).rows.map((r) => ({
-    id: Number(r.id), userId: Number(r.user_id), raw: String(r.properties), wrapped: (JSON.parse(String(r.properties)) as { wrapped: string }).wrapped,
-  }))
+  (await client.execute('select user_id, wrapped from data_keys order by user_id')).rows.map((r) => ({ userId: Number(r.user_id), wrapped: String(r.wrapped) }))
 
 /** Opens every stored data key with the configured master keys; how many there are under each master key id. */
 export async function checkKeys(client: Client): Promise<Record<string, number>> {
@@ -184,7 +191,7 @@ export async function rewrap(client: Client): Promise<number> {
   for (const k of await keyRows(client)) {
     if (wrappedWith(k.wrapped) === current.id) continue
     const wrapped = wrapKey(current, k.userId, unwrapKey(k.userId, k.wrapped).export())
-    done += (await client.execute({ sql: 'update nodes set properties = ? where id = ? and properties = ?', args: [JSON.stringify({ wrapped }), k.id, k.raw] })).rowsAffected
+    done += (await client.execute({ sql: 'update data_keys set wrapped = ? where user_id = ? and wrapped = ?', args: [wrapped, k.userId, k.wrapped] })).rowsAffected
   }
   return done
 }

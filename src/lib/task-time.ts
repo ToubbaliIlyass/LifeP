@@ -55,7 +55,7 @@ export async function setTaskTime(
   if (block) await updateNode(userId, block.id, props)
   else {
     const created = await createNode(userId, 'TimeBlock', props)
-    await createEdge(userId, created.id, taskId, 'scheduled-for')
+    await createEdge(userId, created.id, taskId)
   }
   // Two blocks for one task on one day is a plan contradicting itself.
   for (const b of extra) await deleteNode(userId, b.id)

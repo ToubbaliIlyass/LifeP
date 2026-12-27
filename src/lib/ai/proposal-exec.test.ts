@@ -127,7 +127,7 @@ test('an update changes only the fields named, and undo restores the original ex
 test('a deleted item comes back with its links', async () => {
   const proj = await m.q.createNode(userId, 'Project', { name: 'Garden', status: 'active' })
   const task = await m.q.createNode(userId, 'Task', { name: 'Dig' })
-  await m.q.createEdge(userId, task.id, proj.id, 'part-of')
+  await m.q.createEdge(userId, task.id, proj.id)
   const { result } = await m.router.executeBatch(userId, [{ kind: 'deleteNode', nodeId: task.id }])
   assert.equal(await m.q.getNodeById(userId, task.id), undefined)
   await m.router.rollbackBatch(userId, result)
@@ -140,7 +140,7 @@ test('moving a to-do leaves it in exactly one list, and undo puts it back', asyn
   const a = await m.q.createNode(userId, 'Project', { name: 'From', status: 'active' })
   const b = await m.q.createNode(userId, 'Project', { name: 'To', status: 'active' })
   const t = await m.q.createNode(userId, 'Task', { name: 'Mover' })
-  await m.q.createEdge(userId, t.id, a.id, 'part-of')
+  await m.q.createEdge(userId, t.id, a.id)
   const { result } = await m.router.executeBatch(userId, [
     { kind: 'deleteEdge', sourceRef: String(t.id), targetRef: String(a.id), type: 'part-of' },
     { kind: 'createEdge', sourceRef: String(t.id), targetRef: String(b.id), type: 'part-of' },
@@ -157,9 +157,9 @@ test('merging two lists moves everything across and removes the empty one; renam
   const b = await m.q.createNode(userId, 'Project', { name: 'Fitness', status: 'active' })
   const t1 = await m.q.createNode(userId, 'Task', { name: 'Squats' })
   const t2 = await m.q.createNode(userId, 'Task', { name: 'Stretch' })
-  await m.q.createEdge(userId, a.id, area.id, 'part-of')
-  await m.q.createEdge(userId, t1.id, a.id, 'part-of')
-  await m.q.createEdge(userId, t2.id, a.id, 'part-of')
+  await m.q.createEdge(userId, a.id, area.id)
+  await m.q.createEdge(userId, t1.id, a.id)
+  await m.q.createEdge(userId, t2.id, a.id)
   const { result } = await m.router.executeBatch(userId, [
     { kind: 'updateNode', nodeId: b.id, properties: { name: 'Training' }, expect: { name: 'Fitness' } },
     { kind: 'deleteEdge', sourceRef: String(t1.id), targetRef: String(a.id), type: 'part-of' },
@@ -332,16 +332,104 @@ test('undo is held back when the user has put their own to-dos into a project th
   const { result } = await m.router.executeBatch(userId, [{ kind: 'createNode', type: 'Project', properties: { name: 'Fresh plan' } }])
   const project = result.createdNodeIds[0]
   const mine = await m.q.createNode(userId, 'Task', { name: 'My own' })
-  await m.q.createEdge(userId, mine.id, project, 'part-of')
+  await m.q.createEdge(userId, mine.id, project)
   const changed = await m.router.changedSinceApproval(userId, result, '2999-01-01T00:00:00.000Z')
   assert.equal(changed.length, 1)
   assert.match(changed[0], /Fresh plan/)
 })
 
-test('a node type a batch registered is taken back with it, unless something uses it', async () => {
-  const { result } = await m.router.executeBatch(userId, [{ kind: 'proposeNodeType', name: 'MoodEntry', typeSchema: {}, examples: [], reason: 'x' }])
-  const { nodeTypeExists } = await import('@/lib/db/node-types')
-  assert.equal(await nodeTypeExists(userId, 'MoodEntry'), true)
+const placeOf = async (id: number) => (await m.q.getEdges(userId, { sourceId: id })).map((e) => e.targetId)
+const made = async (type: string, name: string) => (await m.q.createNode(userId, type, { name, status: 'active' })).id
+const link = (from: number | string, to: number | string) => ({ kind: 'createEdge' as const, sourceRef: String(from), targetRef: String(to), type: 'part-of' })
+
+test('a move is undone whichever way round it was written, and only where the user has not moved it since', async () => {
+  const [a, b, c] = [await made('Project', 'From'), await made('Project', 'To'), await made('Project', 'Elsewhere')]
+  const unlink = (from: number, to: number) => ({ kind: 'deleteEdge' as const, sourceRef: String(from), targetRef: String(to), type: 'part-of' })
+  const orders = [(t: number) => [unlink(t, a), link(t, b)], (t: number) => [link(t, b), unlink(t, a)], (t: number) => [link(t, b)], (t: number) => [link(b, t)]]
+  for (const [i, ops] of orders.entries()) {
+    const t = await made('Task', `moved ${i}`)
+    await m.q.createEdge(userId, t, a)
+    const { result } = await m.router.executeBatch(userId, ops(t))
+    assert.deepEqual(await placeOf(t), [b], `order ${i}`)
+    await m.router.rollbackBatch(userId, result)
+    assert.deepEqual(await placeOf(t), [a], `order ${i}, undone`)
+
+    const again = await m.router.executeBatch(userId, ops(t))
+    await m.q.createEdge(userId, t, c)
+    await m.router.rollbackBatch(userId, again.result)
+    assert.deepEqual(await placeOf(t), [c], `order ${i}: the user's own move is kept`)
+  }
+})
+
+test('a to-do said to be in a project and an area goes in the project, in either order', async () => {
+  const [area, project] = [await made('Goal', 'Area P'), await made('Project', 'Project P')]
+  for (const targets of [[area, project], [project, area]]) {
+    const { result } = await m.router.executeBatch(userId, [{ kind: 'createNode', type: 'Task', properties: { name: 'Both' } }, ...targets.map((t) => link('$0', t))])
+    assert.deepEqual(await placeOf(result.createdNodeIds[0]), [project])
+  }
+})
+
+test('undoing a proposal approved before the move to tables leaves other links alone', async () => {
+  const [project, t] = [await made('Project', 'Kept in'), await made('Task', 'Kept')]
+  await m.q.createEdge(userId, t, project)
+  // Its link ids were ids of rows in a table that is gone; this one happens to be a to-do's id now.
+  await m.router.rollbackBatch(userId, { createdNodeIds: [], createdEdgeIds: [t], updatedNodePreviousProps: [], deletedNodes: [] })
+  assert.deepEqual(await placeOf(t), [project])
+})
+
+test('deleting a list keeps its to-dos, and undo puts back those not filed elsewhere since', async () => {
+  const [list, other, one, two] = [await made('Project', 'Doomed'), await made('Project', 'Other'), await made('Task', 'One'), await made('Task', 'Two')]
+  for (const t of [one, two]) await m.q.createEdge(userId, t, list)
+  const { result } = await m.router.executeBatch(userId, [{ kind: 'deleteNode', nodeId: list }])
+  assert.deepEqual([await placeOf(one), await placeOf(two)], [[], []])
+  await m.q.createEdge(userId, two, other)
   await m.router.rollbackBatch(userId, result)
-  assert.equal(await nodeTypeExists(userId, 'MoodEntry'), false)
+  assert.deepEqual([await placeOf(one), await placeOf(two)], [[list], [other]])
+})
+
+test('ids are never shared between kinds, nor given twice', async () => {
+  const ids = [await made('Task', 'i1'), await made('Event', 'i2'), await made('Goal', 'i3'), (await m.q.createNode(userId, 'Memory', { text: 'i4' })).id]
+  assert.equal(new Set(ids).size, 4)
+  await m.q.deleteNode(userId, ids[3])
+  assert.ok(await made('Task', 'i5') > ids[3])
+  assert.equal((await m.q.restoreNode(userId, ids[3], 'Memory', { text: 'i4' })).id, ids[3])
+})
+
+test('what cannot sit in something is refused, and nobody reaches into another account', async () => {
+  const [a, b] = [await made('Task', 'x'), await made('Task', 'y')]
+  await assert.rejects(m.q.createEdge(userId, a, b), /cannot be put in/)
+  const stranger = (await m.db.insert(m.schema.users).values({ name: 'S' }).returning().get()).id
+  const theirs = (await m.q.createNode(stranger, 'Project', { name: 'Theirs' })).id
+  await assert.rejects(m.q.createEdge(userId, a, theirs), /no longer exists/)
+  await m.q.deleteNode(userId, theirs)
+  assert.ok(await m.q.getNodeById(stranger, theirs))
+})
+
+test('what the assistant remembers is kept, read into the chat, not doubled, and forgotten', async () => {
+  const { buildTools } = await import('@/lib/ai/tools')
+  const { memoryContext, listMemories } = await import('@/lib/memory')
+  const { loadAvailability } = await import('@/lib/availability')
+  const tools = buildTools({ id: userId, name: 'T', email: null })
+  const call = (name: 'remember' | 'forget' | 'rememberAvailability' | 'createEdge' | 'batchPropose', input: unknown) =>
+    (tools[name].execute as unknown as (i: unknown, o: unknown) => Promise<Record<string, unknown>>)(input, { toolCallId: 't', messages: [] })
+  for (const m of await listMemories(userId)) await call('forget', { id: m.id })
+  const fact = { text: 'Prefers deep work before noon', category: 'preference' }
+  assert.deepEqual(await call('remember', fact), { saved: true, duplicate: false })
+  assert.deepEqual(await call('remember', fact), { saved: false, duplicate: true })
+  const [memory] = await listMemories(userId)
+  assert.deepEqual([memory.text, memory.category, memory.source], [fact.text, 'preference', 'chat'])
+  assert.match(await memoryContext(userId), new RegExp(`\\[${memory.id}\\] preference: Prefers deep work`))
+  assert.equal((await m.db.select().from(m.schema.memories).all()).length, 1)
+
+  const rule = await call('rememberAvailability', { kind: 'busy', days: [1, 2], start: '09:00', end: '17:00', note: 'work' })
+  assert.equal((await loadAvailability(userId)).rules.length, 1)
+  assert.deepEqual(await call('forget', { id: memory.id }), { removed: true })
+  assert.deepEqual(await call('forget', { id: rule.id }), { removed: true })
+  assert.equal(await memoryContext(userId), '')
+  const task = await made('Task', 'not a memory')
+  assert.equal((await call('forget', { id: task })).removed, false)
+
+  // And what it asks for that has nowhere to go is said, not thrown.
+  assert.match(String((await call('createEdge', { sourceId: task, targetId: await made('Task', 'z'), type: 'blocks' })).error), /cannot be linked/)
+  assert.equal((await call('batchPropose', { summary: 's', reasoning: '', operations: [{ kind: 'createNode', type: 'Task', properties: { name: 'n' } }, link('$0', task)] })).proposed, false)
 })

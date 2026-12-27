@@ -1,12 +1,12 @@
 import { getNodes, createNode } from '@/lib/graph/queries'
 
 /**
- * Long-term facts about the user, as Memory nodes.
+ * Long-term facts about the user, in the `memories` table.
  *
  * Written three ways — quietly by the assistant mid-conversation, from an
  * imported ChatGPT/Claude export the user reviewed, and by an outside chatbot
  * over MCP — and read back into every chat so the assistant does not have to
- * be told the same thing twice. Hidden from the graph; listed in Settings.
+ * be told the same thing twice. Listed in Settings.
  */
 
 export const MEMORY_CATEGORIES = ['goal', 'project', 'routine', 'preference', 'constraint', 'fact'] as const

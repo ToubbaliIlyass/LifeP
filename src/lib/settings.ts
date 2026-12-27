@@ -2,13 +2,10 @@ import { getNodes, insertNodeUnlessExists, setFields } from '@/lib/graph/queries
 import type { Madhab } from '@/lib/prayer-times'
 
 /**
- * User settings, stored as a single Settings node rather than a new table.
+ * User settings, one row per user (`user_settings`).
  *
- * Same approach as SavedView: it is per-user state with a shape that will
- * keep changing, and the node's properties are already free-form JSON. That
- * means adding a setting later needs no migration — which matters, because
- * this is going to grow. Settings nodes are hidden from the graph view, like
- * TimeBlock and SavedView.
+ * Its shape keeps changing, so the settings are kept together rather than a
+ * column each: adding one later needs no migration.
  */
 /** What the last graph sweep did. Written by src/lib/ai/graph-sweep.ts. */
 export interface SweepSummary {

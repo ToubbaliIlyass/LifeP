@@ -1,4 +1,4 @@
-import { deleteEdge, getEdges, getNodeById, getNodes, setNodeType, updateNode } from '@/lib/graph/queries'
+import { deleteEdge, getEdges, getNodeById, getNodes, setListType, updateNode } from '@/lib/graph/queries'
 import { planConversion, type ListKind } from '@/lib/list-convert'
 
 /**
@@ -15,6 +15,6 @@ export async function convertList(userId: number, id: number, to: ListKind):
   for (const edgeId of plan.dropEdges) await deleteEdge(userId, edgeId)
   for (const t of plan.tasks) await updateNode(userId, t.id, t.properties)
   await updateNode(userId, id, plan.properties)
-  await setNodeType(userId, id, plan.type)
+  await setListType(userId, id, plan.type)
   return { ok: true, freedProjects: plan.freedProjects }
 }

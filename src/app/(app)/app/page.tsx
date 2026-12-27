@@ -227,10 +227,11 @@ export default function Home() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(json),
       })
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; importedNodes?: number; importedEdges?: number }
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; importedNodes?: number; importedEdges?: number; skipped?: Record<string, number> }
       if (res.ok && data.ok) {
         notifyDataChanged()
-        toastNote('Imported', `${data.importedNodes} nodes and ${data.importedEdges} edges.`, 'acture-import', 'success')
+        const left = Object.entries(data.skipped ?? {}).map(([type, n]) => `${n} ${type}`).join(', ')
+        toastNote('Imported', `${data.importedNodes} items.${left ? ` Not brought in: ${left}.` : ''}`, 'acture-import', 'success')
       } else {
         // Said, not swallowed: a file that is refused must not look like a button that did nothing.
         toastError('Import failed', `${data.error ?? `The server said ${res.status}`}.`, 'acture-import')

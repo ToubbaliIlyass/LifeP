@@ -1,9 +1,8 @@
-import { createNode, createEdge, restoreNode, updateNode, deleteNode, deleteEdge, getEdges, getNodeById, getNodes, findExistingEdge } from '@/lib/graph/queries'
+import { createNode, createEdge, restoreNode, updateNode, deleteNode, deleteEdge, restoreEdge, getEdges, getNodeById, getNodes, findExistingEdge } from '@/lib/graph/queries'
 import { clockFor } from '@/lib/clock-server'
 import { setTaskStatus, writeNode } from '@/lib/tasks'
 import { sameThing } from '@/lib/graph/naming'
 import type { Node } from '@/lib/db/schema'
-import { createNodeType, deleteNodeType, getSchemaVersion, nodeTypeExists } from '@/lib/db/node-types'
 import { logger } from '@/lib/log'
 import type { BatchOperation } from '@/lib/ai/tools'
 import { identityOf, needsIdentity } from '@/lib/graph/naming'
@@ -22,12 +21,13 @@ export interface EdgeRecord { sourceId: number; targetId: number; type: string; 
 export interface ExecutionResult {
   createdNodeIds: number[]
   createdEdgeIds: number[]
+  /** What each link it made put where: undo takes the thing out only if it is still there. */
+  createdLinks?: { sourceId: number; targetId: number }[]
   reusedNodeIds?: number[]
   updatedNodePreviousProps: Array<{ nodeId: number; previousProps: Record<string, unknown>; /** The fields the batch wrote, so undo puts back only those, and only if they are still as written. */ appliedProps?: Record<string, unknown> }>
   deletedNodes: Array<{ id: number; type: string; properties: Record<string, unknown>; edges?: EdgeRecord[] }>
+  /** Links it took away, or replaced by putting the thing somewhere else. */
   deletedEdges?: EdgeRecord[]
-  /** Node types this batch registered, taken back too when nothing uses them. */
-  createdNodeTypes?: string[]
 }
 
 /** A batch that stopped partway: what it had written by then, so it can be rolled back. */
@@ -125,16 +125,7 @@ function resolveRef(ref: Ref, createdNodeIds: number[]): number {
 export async function executeBatch(
   userId: number,
   operations: BatchOperation[],
-  proposalSchemaVersion?: number,
-): Promise<{ summary: string[]; schemaEvolved: boolean; result: ExecutionResult }> {
-  const currentVersion = await getSchemaVersion(userId)
-  const schemaEvolved =
-    proposalSchemaVersion !== undefined && proposalSchemaVersion !== currentVersion
-
-  if (schemaEvolved) {
-    logger.warn('schema_version_mismatch', { proposalVersion: proposalSchemaVersion, currentVersion })
-  }
-
+): Promise<{ summary: string[]; result: ExecutionResult }> {
   // Every edge is checked before the first node is written, so a batch with a
   // bad reference is rejected whole instead of leaving nodes behind with
   // nothing linking them.
@@ -143,14 +134,16 @@ export async function executeBatch(
   const result: ExecutionResult = {
     createdNodeIds: [],
     createdEdgeIds: [],
+    createdLinks: [],
     reusedNodeIds: [],
     updatedNodePreviousProps: [],
     deletedNodes: [],
     deletedEdges: [],
-    createdNodeTypes: [],
   }
   /** What "$0", "$1"… mean: the Nth createNode of this batch, whether made new or matched to an old one. */
   const refIds: number[] = []
+  /** What this batch has put in a project. */
+  const inProject = new Set<number>()
   const summary: string[] = []
   // One read per type for the whole batch, not one per operation.
   const byType = new Map<string, Node[]>()
@@ -194,13 +187,25 @@ export async function executeBatch(
           if (!plan) throw new Error('Edge was not planned — this should be unreachable')
           const sourceId = resolveRef(plan.source, refIds)
           const targetId = resolveRef(plan.target, refIds)
-          const duplicate = await findExistingEdge(userId, sourceId, targetId, op.type)
+          const duplicate = await findExistingEdge(userId, sourceId, targetId)
           if (duplicate) {
             summary.push(`"${op.type}" edge ${sourceId} → ${targetId} already exists — skipped`)
             break
           }
-          const edge = await createEdge(userId, sourceId, targetId, op.type, op.properties ?? {})
+          const target = await getNodeById(userId, targetId)
+          // Said to be in a project and in an area: a to-do sits in one place, and the project is the nearer one.
+          if (target?.type === 'Goal' && inProject.has(sourceId)) {
+            summary.push(`${sourceId} is in a project already — not put in area ${targetId} too`)
+            break
+          }
+          const before = [...await getEdges(userId, { sourceId }), ...await getEdges(userId, { sourceId: targetId })]
+          const edge = await createEdge(userId, sourceId, targetId)
+          if (target?.type === 'Project') inProject.add(edge.sourceId)
+          // Putting it here took it out of where it was: kept, so undo can put it back.
+          const left = before.find((e) => e.sourceId === edge.sourceId)
+          if (left) result.deletedEdges!.push({ sourceId: left.sourceId, targetId: left.targetId, type: left.type, properties: {} })
           result.createdEdgeIds.push(edge.id)
+          result.createdLinks!.push({ sourceId: edge.sourceId, targetId: edge.targetId })
           summary.push(`Created "${op.type}" edge #${edge.id} (${sourceId} → ${targetId})`)
           break
         }
@@ -237,24 +242,14 @@ export async function executeBatch(
         case 'deleteEdge': {
           const sourceId = Number(op.sourceRef)
           const targetId = Number(op.targetRef)
-          const edge = await findExistingEdge(userId, sourceId, targetId, op.type)
+          const edge = await findExistingEdge(userId, sourceId, targetId)
           if (!edge) {
             summary.push(`"${op.type}" edge ${sourceId} → ${targetId} was not there — skipped`)
             break
           }
-          result.deletedEdges!.push({ sourceId, targetId, type: edge.type, properties: (edge.properties ?? {}) as Record<string, unknown> })
+          result.deletedEdges!.push({ sourceId: edge.sourceId, targetId: edge.targetId, type: edge.type, properties: {} })
           await deleteEdge(userId, edge.id)
           summary.push(`Removed "${op.type}" edge ${sourceId} → ${targetId}`)
-          break
-        }
-        case 'proposeNodeType': {
-          if (await nodeTypeExists(userId, op.name)) {
-            summary.push(`Node type "${op.name}" already exists — skipped`)
-            break
-          }
-          await createNodeType(userId, op.name, op.typeSchema)
-          result.createdNodeTypes!.push(op.name)
-          summary.push(`Registered new node type "${op.name}"`)
           break
         }
       }
@@ -263,7 +258,7 @@ export async function executeBatch(
     throw new BatchExecutionError(error instanceof Error ? error.message : String(error), result)
   }
 
-  return { summary, schemaEvolved, result }
+  return { summary, result }
 }
 
 /**
@@ -286,7 +281,13 @@ export async function rollbackBatch(userId: number, result: ExecutionResult): Pr
   }
   const created = new Set(result.createdNodeIds)
 
-  for (const id of result.createdEdgeIds) await step(`edge ${id}`, async () => { await deleteEdge(userId, id); removed++ })
+  // Only a link that is still as the batch made it: something moved since stays where the user put it.
+  for (const l of result.createdLinks ?? []) {
+    await step(`link ${l.sourceId}`, async () => {
+      const edge = await findExistingEdge(userId, l.sourceId, l.targetId)
+      if (edge) { await deleteEdge(userId, edge.id); removed++ }
+    })
+  }
 
   // A repeating to-do ticked since it was made has spawned its next one, which carries the first's id as its series.
   if (created.size) {
@@ -341,21 +342,12 @@ export async function rollbackBatch(userId: number, result: ExecutionResult): Pr
       await step('link', async () => {
         const sourceId = idMap.get(e.sourceId) ?? e.sourceId
         const targetId = idMap.get(e.targetId) ?? e.targetId
-        if (!(await getNodeById(userId, sourceId)) || !(await getNodeById(userId, targetId))) return
-        if (!(await findExistingEdge(userId, sourceId, targetId, e.type))) await createEdge(userId, sourceId, targetId, e.type, e.properties)
+        await restoreEdge(userId, sourceId, targetId)
       })
     }
   }
   for (const e of result.deletedEdges ?? []) {
-    await step('link', async () => {
-      if (!(await getNodeById(userId, e.sourceId)) || !(await getNodeById(userId, e.targetId))) return
-      if (!(await findExistingEdge(userId, e.sourceId, e.targetId, e.type))) { await createEdge(userId, e.sourceId, e.targetId, e.type, e.properties); restored++ }
-    })
-  }
-  for (const type of result.createdNodeTypes ?? []) {
-    await step(`type ${type}`, async () => {
-      if ((await getNodes(userId, { type })).length === 0) await deleteNodeType(userId, type)
-    })
+    await step('link', async () => { if (await restoreEdge(userId, e.sourceId, e.targetId)) restored++ })
   }
   return { removed, restored, kept, errors }
 }

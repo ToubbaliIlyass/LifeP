@@ -8,7 +8,7 @@ import { compileReorganise, ReorganiseInputSchema } from '@/lib/reorganise'
 import { organisationSnapshot } from '@/lib/reorganise-data'
 import { getNodes as getAllNodes, getEdges, createNode, createEdge, findExistingEdge, deleteNode as removeNode, getNodeById } from '@/lib/graph/queries'
 import { createProposal, getPendingProposals, rejectProposal } from '@/lib/db/proposals'
-import { getSchemaVersion } from '@/lib/db/node-types'
+import { canLink } from '@/lib/db/tables'
 import { saveMemories, MEMORY_CATEGORIES } from '@/lib/memory'
 import { identityOf, needsIdentity } from '@/lib/graph/naming'
 import { saveRule } from '@/lib/availability'
@@ -25,7 +25,7 @@ import { clockIn, type UserClock } from '@/lib/clock'
  * signal log (it is summarised into context instead). Matters more now that
  * these tools are also reachable by outside chatbots over MCP.
  */
-const PRIVATE_TYPES = new Set(['ApiToken', 'ActivitySignal', 'Settings', 'CanvasCredential', 'PushDevice', 'AiUsage', 'SyncOp'])
+const PRIVATE_TYPES = new Set(['ApiToken', 'ActivitySignal', 'Settings', 'PushDevice', 'AiUsage', 'SyncOp'])
 
 /**
  * Every read the assistant makes, minus what it may not see.
@@ -40,10 +40,14 @@ const visibleNodes = (off: Set<string>): typeof getAllNodes => async (userId, fi
 
 const HHMM = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'HH:MM, 24h')
 
+/** What the assistant can make: each has a table of its own (src/lib/db/tables.ts), so there are no others. */
+const KINDS = ['Goal', 'Project', 'Task', 'Event', 'TimeBlock'] as const
+const LINK_HELP = 'part-of (Task or Event -> Project or Goal, Project -> Goal) or scheduled-for (TimeBlock -> Task)'
+
 export const BatchOperationSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('createNode'),
-    type: z.string().describe('Node type e.g. Goal, Task, Event, Concept'),
+    type: z.enum(KINDS),
     properties: z.record(z.string(), z.unknown()),
   }),
   z.object({
@@ -61,7 +65,7 @@ export const BatchOperationSchema = z.discriminatedUnion('kind', [
       .string()
       .regex(/^(\$\d+|\d+)$/, 'Must be "$0" (a node this batch creates) or "42" (an existing node id)')
       .describe('"$0"/"$1" for a node CREATED IN THIS BATCH (0-indexed over createNode ops), or a bare id like "42" for an EXISTING node. The "$" is required for batch references.'),
-    type: z.string().describe('Edge type e.g. supports, blocks, part-of'),
+    type: z.string().describe(LINK_HELP),
     properties: z.record(z.string(), z.unknown()).optional(),
   }),
   z.object({
@@ -83,13 +87,6 @@ export const BatchOperationSchema = z.discriminatedUnion('kind', [
     kind: z.literal('deleteNode'),
     nodeId: z.number(),
   }),
-  z.object({
-    kind: z.literal('proposeNodeType'),
-    name: z.string().describe('PascalCase type name e.g. EnergyLog, MoodEntry'),
-    typeSchema: z.record(z.string(), z.unknown()).describe('Expected properties and their types'),
-    examples: z.array(z.number()).describe('IDs of existing Concept nodes that exemplify this type'),
-    reason: z.string().describe('Why this pattern deserves its own type'),
-  }),
 ])
 
 export type BatchOperation = z.infer<typeof BatchOperationSchema>
@@ -100,6 +97,11 @@ export type BatchOperation = z.infer<typeof BatchOperationSchema>
  * it is on, and are refused outright while it is off.
  */
 const ALWAYS_PROPOSE_TYPES = new Set(['Goal', 'Task', 'Project', 'Event'])
+const linkProblem = async (userId: number, sourceId: number, targetId: number): Promise<string | null> => {
+  const [a, b] = [await getNodeById(userId, sourceId), await getNodeById(userId, targetId)]
+  if (!a || !b) return `#${a ? targetId : sourceId} does not exist`
+  return canLink(a.type, b.type) || canLink(b.type, a.type) ? null : `A ${a.type} cannot be linked to a ${b.type}. Links are ${LINK_HELP}.`
+}
 /** Written only through their own tools, which validate the shape. */
 const DEDICATED_TOOL_TYPES = new Set(['Memory', 'AvailabilityRule', ...PRIVATE_TYPES])
 
@@ -165,7 +167,7 @@ export function buildTools(
   return {
     readGraph: tool({
       description:
-        'Read the knowledge graph when you need node IDs or a type you cannot see in the Graph snapshot. The snapshot in your system context already lists the user\'s active Goals, Projects, Courses and open Tasks with their IDs — do NOT call this tool to re-read what is already there. Returns compact summaries, not full node bodies; use getNodeDetail for one node\'s full properties.',
+        'Read the knowledge graph when you need node IDs or a type you cannot see in the Graph snapshot. The snapshot in your system context already lists the user\'s active Goals, Projects and open Tasks with their IDs — do NOT call this tool to re-read what is already there. Returns compact summaries, not full node bodies; use getNodeDetail for one node\'s full properties.',
       inputSchema: z.object({
         filter: z.string().optional().describe('e.g. "type:Goal" to get only goal nodes'),
       }),
@@ -210,7 +212,7 @@ export function buildTools(
 
     getNodeDetail: tool({
       description:
-        'Read the full properties of one node by ID. Use this only when the compact summary is not enough (e.g. you need a Note body or a description).',
+        'Read the full properties of one node by ID. Use this only when the compact summary is not enough (e.g. you need its notes or a description).',
       inputSchema: z.object({ nodeId: z.number() }),
       execute: async ({ nodeId }) => {
         const node = (await getNodes(user.id)).find((n) => n.id === nodeId)
@@ -222,10 +224,10 @@ export function buildTools(
     createNode: tool({
       description:
         direct
-          ? 'Create a single node immediately. Use it for Tasks and one-off Events the user mentions (then call planDay), and for Notes and Concepts. Goals, Projects, recurring Events, Courses, Exams and Assignments MUST go through batchPropose — this tool rejects them.'
-          : 'Create a single node immediately (intent="auto" only). For structural entities (Goal, Task, Project, Event, Course, Exam, Assignment) you MUST use batchPropose instead — calling this tool for those types will be rejected.',
+          ? 'Create a single node immediately. Use it for Tasks and one-off Events the user mentions (then call planDay). Goals, Projects and recurring Events MUST go through batchPropose — this tool rejects them.'
+          : 'Create a single node immediately (intent="auto" only). For a Goal, Task, Project or Event you MUST use batchPropose instead — calling this tool for those types will be rejected.',
       inputSchema: z.object({
-        type: z.string(),
+        type: z.enum(KINDS),
         properties: z.record(z.string(), z.unknown()),
       }),
       execute: async ({ type, properties }) => {
@@ -242,9 +244,6 @@ export function buildTools(
         }
         if (type === 'Task') {
           properties = { status: 'todo', priority: 'medium', ...properties }
-        }
-        if (DEDICATED_TOOL_TYPES.has(type)) {
-          return { error: `Cannot create ${type} with createNode. Use remember or rememberAvailability.` }
         }
         if (needsIdentity(type) && !identityOf(properties)) {
           return { error: `A ${type} needs a name, title or label. Nothing was created.` }
@@ -265,19 +264,24 @@ export function buildTools(
 
     createEdge: tool({
       description:
-        'Create an edge between two existing nodes immediately. Only use this for linking already-existing nodes (intent="auto"). If the edge is part of a structural proposal, include it inside batchPropose instead.',
+        'Put one existing node in another immediately: a Task or Event in a Project or Goal, a Project in a Goal, a TimeBlock at a Task. Each sits in one place, so this moves it there from wherever it was. Only for already-existing nodes (intent="auto"). If the edge is part of a structural proposal, include it inside batchPropose instead.',
       inputSchema: z.object({
         sourceId: z.number().describe('Source node ID'),
         targetId: z.number().describe('Target node ID'),
-        type: z.string().describe('Relationship type e.g. supports, blocks, part-of'),
-        properties: z.record(z.string(), z.unknown()).optional(),
+        type: z.string().describe(LINK_HELP),
       }),
-      execute: async ({ sourceId, targetId, type, properties }) => {
-        const existing = await findExistingEdge(user.id, sourceId, targetId, type)
+      execute: async ({ sourceId, targetId }) => {
+        const existing = await findExistingEdge(user.id, sourceId, targetId)
         if (existing) {
           return { created: false, edge: compactEdge(existing), duplicate: true }
         }
-        const edge = await createEdge(user.id, sourceId, targetId, type, properties ?? {})
+        const problem = await linkProblem(user.id, sourceId, targetId)
+        if (problem) return { created: false, error: problem }
+        // In a project of that area it is in the area already, and linking it there would take it out of the project.
+        const [now] = await getEdges(user.id, { sourceId })
+        const [above] = now ? await getEdges(user.id, { sourceId: now.targetId }) : []
+        if (above?.targetId === targetId) return { created: false, edge: compactEdge(now), duplicate: true }
+        const edge = await createEdge(user.id, sourceId, targetId)
         return { created: true, edge: compactEdge(edge) }
       },
     }),
@@ -318,13 +322,21 @@ export function buildTools(
 
     batchPropose: tool({
       description:
-        'Propose a set of related graph changes as a single atomic proposal the user can approve or reject together. Use this when creating structural nodes (Goal, Task, Project, Event, Course, Exam, Assignment) and their edges. createEdge entries can reference createNode results by "$0", "$1", etc. (0-indexed, counting only createNode operations in order). Requires a reasoning field explaining each edge.',
+        'Propose a set of related graph changes as a single atomic proposal the user can approve or reject together. Use this when creating structural nodes (Goal, Task, Project, Event) and their edges. createEdge entries can reference createNode results by "$0", "$1", etc. (0-indexed, counting only createNode operations in order). Requires a reasoning field explaining each edge.',
       inputSchema: z.object({
         summary: z.string().describe('One-sentence summary of what this batch does'),
         reasoning: z.string().describe('For each edge in this batch, one sentence explaining why the relationship exists. If you cannot justify an edge, omit it.'),
         operations: z.array(BatchOperationSchema),
       }),
       execute: async ({ summary, reasoning, operations }) => {
+        const made = operations.flatMap((op) => (op.kind === 'createNode' ? [op.type as string] : []))
+        const typeOf = async (ref: string) => (ref.startsWith('$') ? made[Number(ref.slice(1))] : (await getNodeById(user.id, Number(ref)))?.type)
+        for (const op of operations) {
+          if (op.kind !== 'createEdge') continue
+          const [a, b] = [await typeOf(op.sourceRef), await typeOf(op.targetRef)]
+          // An unknown reference is reported when it is approved, with what it was.
+          if (a && b && !canLink(a, b) && !canLink(b, a)) return { proposed: false, error: `A ${a} cannot be linked to a ${b}. Links are ${LINK_HELP}. Leave that one out, or say it in the item's notes.` }
+        }
         // Remember what each field it would change is now, so approving later can tell a real change from noise.
         for (const op of operations) {
           if (op.kind !== 'updateNode') continue
@@ -332,9 +344,8 @@ export function buildTools(
           const now = (node?.properties ?? {}) as Record<string, unknown>
           op.expect = Object.fromEntries(Object.keys(op.properties).map((k) => [k, now[k] ?? null]))
         }
-        const schemaVersion = await getSchemaVersion(user.id)
         const fullSummary = reasoning.trim() ? `${summary}\n\n${reasoning}` : summary
-        const proposal = await createProposal(user.id, fullSummary, operations, schemaVersion)
+        const proposal = await createProposal(user.id, fullSummary, operations)
         return { proposed: true, proposalId: proposal.id, summary }
       },
     }),
@@ -371,7 +382,7 @@ export function buildTools(
         } catch (error) {
           return { proposed: false, error: error instanceof Error ? error.message : 'That could not be arranged.' }
         }
-        const proposal = await createProposal(user.id, compiled.summary, compiled.operations, await getSchemaVersion(user.id))
+        const proposal = await createProposal(user.id, compiled.summary, compiled.operations)
         return { proposed: true, proposalId: proposal.id, summary: compiled.summary.split('\n\n')[0], moved: compiled.moved, renamed: compiled.renamed, merged: compiled.merged, skipped: compiled.skipped }
       },
     }),
@@ -394,7 +405,7 @@ export function buildTools(
         } catch (error) {
           return { proposed: false, error: error instanceof Error ? error.message : 'That could not be made.' }
         }
-        const proposal = await createProposal(user.id, compiled.summary, compiled.operations, await getSchemaVersion(user.id))
+        const proposal = await createProposal(user.id, compiled.summary, compiled.operations)
         return { proposed: true, proposalId: proposal.id, summary: compiled.summary.split('\n\n')[0], skipped: compiled.skipped }
       },
     }),
@@ -429,7 +440,7 @@ export function buildTools(
           const first = (waiting.operations as BatchOperation[]).find((o) => o.kind === 'createNode' && o.type === 'Project') as { properties: Record<string, unknown> } | undefined
           if (first && String(first.properties.name ?? '').toLowerCase() === name) await rejectProposal(waiting.id, user.id, 'Replaced by a newer plan')
         }
-        const proposal = await createProposal(user.id, compiled.summary, compiled.operations, await getSchemaVersion(user.id))
+        const proposal = await createProposal(user.id, compiled.summary, compiled.operations)
         return { proposed: true, proposalId: proposal.id, summary: compiled.summary.split('\n\n')[0], steps: compiled.operations.filter((o) => o.kind === 'createNode' && o.type === 'Task').length, warnings: compiled.warnings }
       },
     }),

@@ -13,15 +13,8 @@ import { clearGraph, getNodes } from '@/lib/graph/queries'
  * Everything else goes — tasks, notes, time blocks,
  * whatever the assistant had remembered. Pass `{ everything: true }` to take
  * the settings too.
- *
- * The Canvas credential is kept back for exactly the reason the token above
- * it is: it is an address and an access token the user pasted in, not
- * something they think of as being in their graph. Deleting it disconnected
- * Canvas silently — `settings.canvas.enabled` stayed true, so the app went
- * on saying it was connected while every sync answered "Canvas is not
- * connected", and the only way back was to find the token page again.
  */
-const CONFIGURATION = ['Settings', 'ApiToken', 'CanvasCredential', 'AiUsage']
+const CONFIGURATION = ['Settings', 'ApiToken', 'AiUsage']
 
 export async function POST(request: Request) {
   const user = await getCurrentUser()
