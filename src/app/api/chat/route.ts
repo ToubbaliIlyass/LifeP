@@ -152,7 +152,7 @@ export async function POST(request: Request) {
     system: SYSTEM_PROMPT + moduleContext + personalContext + graphContext + rejectionContext + dateContext,
     // One user's requests share a cache, so the stable start is found again.
     providerOptions: { openai: { promptCacheKey: `acture-${user.id}` } },
-    maxOutputTokens: 2000,
+    maxOutputTokens: 4000, // a full plan is one long tool call; 2000 cut it off
     messages: await convertToModelMessages(history),
     tools: buildTools(user, settings, { clock, directTasks: true }),
     // Room for the whole loop in one turn: add what was said, plan the day,

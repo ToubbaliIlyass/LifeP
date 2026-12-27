@@ -859,7 +859,9 @@
 .acture-body .acture-island-tuck { margin: -0.5rem 0 -0.125rem; }
 .acture-body[data-compact] .acture-island-tuck { margin: -0.375rem 0 -0.125rem; }
 .acture-body-text { min-width: 0; }
-.acture-island [data-sileo-viewport] [data-sileo-description] { color: var(--island-soft); font-size: 0.9375rem; line-height: 1.4; padding: 0.875rem 1.25rem 1.125rem; }
+.acture-body > * { max-width: 100%; }
+.acture-long-title { display: block; text-align: center; color: var(--island-ink); }
+.acture-island [data-sileo-viewport] [data-sileo-description] { color: var(--island-soft); overflow-wrap: anywhere; font-size: 0.9375rem; line-height: 1.4; padding: 0.875rem 1.25rem 1.125rem; }
 .acture-island [data-sileo-viewport] [data-sileo-button] {
   height: 2.75rem; padding: 0 1.1rem; margin-top: 0.75rem; width: 100%; font-size: 0.9375rem; font-weight: 600;
   color: var(--island-on-tone); background-color: var(--_c);

@@ -50,6 +50,8 @@ const POSE: Record<Tone, TuckState> = {
 }
 
 /** Long enough to read the line and still reach Undo; the pill folds itself away two seconds before this. */
+/** Characters of bold title that still fit on one line of the 350px pill. */
+const TITLE_MAX = 32
 const UNDO_MS = 10_000
 const NOTE_MS = 5_000
 
@@ -143,16 +145,19 @@ function draw(tone: Tone, o: Opts & { pose?: TuckState; bare?: boolean; sound?: 
   current = id
   if (sound !== false) playToast(tone)
   const p = pose ?? POSE[tone]
-  const hasBody = o.description !== undefined && o.description !== null && o.description !== ''
+  // Sileo's header is one fixed-height line, so a title too long for the pill moves into the body, where it wraps.
+  const long = typeof o.title === 'string' && o.title.length > TITLE_MAX
+  const said = long ? <><strong className="acture-long-title">{o.title}</strong>{o.description}</> : o.description
+  const hasBody = said !== undefined && said !== null && said !== ''
   // A short one-liner with nothing under it gets a smaller Tuck, so the bubble
   // fits its words instead of being as tall as the big Tuck needs.
-  const compact = typeof o.description === 'string' && o.description.length <= 44 && !o.button
+  const compact = typeof said === 'string' && said.length <= 44 && !o.button
   const description = hasBody && !bare
-    ? <div className="acture-body" data-compact={compact ? 'true' : undefined}>{tuck(p, compact ? 84 : 104)}<div className="acture-body-text">{o.description}</div></div>
-    : o.description
+    ? <div className="acture-body" data-compact={compact ? 'true' : undefined}>{tuck(p, compact ? 84 : 104)}<div className="acture-body-text">{said}</div></div>
+    : said
   const ms = o.duration
   // duration: null, so Sileo never dismisses; the timer above does.
-  sileo.show({ ...rest, id: ISLAND, duration: null, description, type: tone, icon: hasBody ? NO_ICON : tuck(p, 30) } as Opts)
+  sileo.show({ ...rest, ...(long ? { title: WORD[tone] } : null), id: ISLAND, duration: null, description, type: tone, icon: hasBody ? NO_ICON : tuck(p, 30) } as Opts)
   if (ms) {
     listen()
     deadlines.set(id, Date.now() + ms)

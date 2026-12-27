@@ -58,9 +58,9 @@ export type SkipResult =
 /**
  * Moves a repeating to-do past the occurrence it is on.
  *
- * `today` is the user's today (src/lib/clock.ts). An occurrence already gone
- * (overdue) is dropped and the to-do lands on the first day the rule has from
- * today on, which may be today itself — that one has not been skipped.
+ * `today` is the user's today (src/lib/clock.ts). One skip always takes it off
+ * Today: an overdue occurrence is dropped together with today's, so it lands on
+ * the rule's next day after today (or after its own day, if that is later).
  * `expected` is the day the caller saw it on; if the to-do is no longer there
  * (a double click, another device), nothing moves a second time.
  */
@@ -72,7 +72,9 @@ export function skipOccurrence(p: Props, today: string, expected?: string): Skip
   if (!from) return { ok: false, reason: 'no-day' }
   if (expected !== undefined && expected !== from) return { ok: false, reason: 'moved' }
 
-  const to = nextRoundOn(from, today, rule.frequency, rule.daysOfWeek)
+  // The next round may be today itself (the one on screen was overdue): skip that one too.
+  const first = nextRoundOn(from, today, rule.frequency, rule.daysOfWeek)
+  const to = first === today ? nextRoundOn(today, today, rule.frequency, rule.daysOfWeek) : first
   // A deadline is where a repeating to-do stops; skipping the last one has nowhere to go.
   const deadline = typeof p.deadline === 'string' ? p.deadline : null
   if (deadline && to > deadline) return { ok: false, reason: 'last' }
@@ -81,7 +83,7 @@ export function skipOccurrence(p: Props, today: string, expected?: string): Skip
   next.skipped = [...skipsOf(p), { from, to }].slice(-SKIP_KEEP)
   // A snooze and a one-off reminder were for the occurrence just skipped.
   delete next.snoozedUntil
-  if (typeof next.remindAt === 'string' && next.remindAt.slice(0, 10) <= from) delete next.remindAt
+  if (typeof next.remindAt === 'string' && next.remindAt.slice(0, 10) <= (from < today ? today : from)) delete next.remindAt
   return { ok: true, props: next, from, to }
 }
 

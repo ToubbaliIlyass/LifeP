@@ -152,6 +152,6 @@ export function skipPreview(t: Todo, today: string): SkipResult {
 
 /** "Skip today" on today's, "Skip Thu 15 Oct" on another day's. */
 export function skipLabel(t: Todo, today: string): string {
-  if (!t.when || t.when === today) return 'Skip today'
+  if (!t.when || t.when <= today) return 'Skip today'
   return `Skip ${relDate(t.when, today).toLowerCase() === 'tomorrow' ? 'tomorrow' : relDate(t.when, today)}`
 }
