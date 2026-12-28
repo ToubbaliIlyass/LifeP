@@ -19,7 +19,7 @@ const finished = (p: ToolLike) => p.state === 'output-available'
 
 const READS = ['readGraph', 'searchNodes', 'getNodeDetail']
 const PROPOSALS = ['batchPropose', 'deleteNode', 'proposeNodeType']
-const WRITES = ['createNode', 'updateNodeProperties', 'createEdge', 'planDay']
+const WRITES = ['createNode', 'updateNodeProperties', 'createEdge', 'planDay', 'moveRestOfToday']
 
 /** Tuck while the assistant is at work: what it is doing right now. */
 export function workingPose(messages: UIMessage[]): TuckState {

@@ -13,8 +13,8 @@ const ALLOWED = [
   /^src\/lib\/graph\/queries\.ts$/,
   // Counts, ids and times only: no content.
   /^src\/lib\/sync-version\.ts$/,
-  // The demo sample, and the two tools that work on the database as it is stored.
-  /^scripts\/(seed|encrypt-data|backup-data|move-to-tables)\.ts$/,
+  // The demo sample, the made-up person Tuck is tried on, and the tools that work on the database as it is stored.
+  /^scripts\/(seed|try-tuck|encrypt-data|backup-data|move-to-tables)\.ts$/,
   /\.test\.tsx?$/,
 ]
 

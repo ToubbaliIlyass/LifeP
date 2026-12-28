@@ -21,7 +21,7 @@ import type { Node } from '@/lib/db/schema'
  * matched task, because that changes what the user sees.
  */
 
-const normalise = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+export const normalise = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
 export interface LogInput {
   /** What was done, in the user's words. */
@@ -58,7 +58,8 @@ export interface LogResult {
  * logging against nothing.
  */
 export async function matchItem(userId: number, what: string, nodeId?: number): Promise<Node | null> {
-  if (typeof nodeId === 'number') {
+  // 0 is the model's way of saying it has no id.
+  if (typeof nodeId === 'number' && nodeId > 0) {
     const node = await getNodeById(userId, nodeId)
     return node && node.type === 'Task' ? node : null
   }
@@ -120,7 +121,7 @@ const FILLER = new Set([
   'work', 'worked', 'working', 'spent', 'hour', 'hours', 'minutes', 'mins',
 ])
 
-function significant(text: string): Set<string> {
+export function significant(text: string): Set<string> {
   return new Set(text.split(' ').filter((w) => w && !FILLER.has(w)).map(stem))
 }
 
@@ -134,6 +135,8 @@ function significant(text: string): Set<string> {
  * at least three letters left, so "need", "bed" and "red" are not mangled.
  */
 function stem(word: string): string {
+  // "taxes", "boxes", "dishes": the ending is "es", not "s".
+  if (/.{2}(x|ss|ch|sh)es$/.test(word)) return word.slice(0, -2)
   if (word.length > 5 && word.endsWith('ied')) return word.slice(0, -3) + 'y'   // studied → study
   if (word.length > 5 && word.endsWith('ing')) return word.slice(0, -3)         // reading → read
   if (word.length > 4 && word.endsWith('ed')) return word.slice(0, -2)          // filmed → film

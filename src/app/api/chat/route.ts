@@ -3,11 +3,10 @@ import { aiConfigured, defaultModel, isFreeModel } from '@/lib/ai/client'
 import { SYSTEM_PROMPT } from '@/lib/ai/system-prompt'
 import { buildTools } from '@/lib/ai/tools'
 import { modulePrompts } from '@/lib/modules'
-import type { Settings } from '@/lib/settings'
+import { readSettings } from '@/lib/settings'
 import { buildContextSnapshot } from '@/lib/ai/context'
 import { getRecentRejections } from '@/lib/db/proposals'
 import { getCurrentUser, unauthorized } from '@/lib/auth/getCurrentUser'
-import { getNodes } from '@/lib/graph/queries'
 import { memoryContext } from '@/lib/memory'
 import { loadAvailability } from '@/lib/availability'
 import { logger } from '@/lib/log'
@@ -75,20 +74,19 @@ export async function POST(request: Request) {
   if (!user) return unauthorized()
   const { messages } = (await request.json()) as { messages: UIMessage[] }
 
-  // Extract the last user message for keyword-based snapshot filtering
-  const lastUserMsg = [...messages].reverse().find((m) => m.role === 'user')
-  const userText = (lastUserMsg?.parts ?? [])
-    .map((p) => (p.type === 'text' ? p.text : ''))
-    .join(' ')
+  const settings = await readSettings(user.id)
+  // The user's clock, from the zone their browser sends — the server's own
+  // is UTC once deployed, which put "today" on the wrong day near midnight.
+  const zone = zoneFor(request.headers.get('x-time-zone'), settings.timeZone, settings.timeZoneOverride)
+  const clock = clockIn(zone)
 
-  const [graphContext, rejections, memories, availability, settingsNodes] = await Promise.all([
-    buildContextSnapshot(user.id, userText),
+  const [graphContext, rejections, memories, availability] = await Promise.all([
+    buildContextSnapshot(user.id, clock, zone),
     // Append recent rejection context so the AI learns from them. Only the
     // headline of each rejected proposal — the reasoning body is not worth resending.
     getRecentRejections(user.id, 3),
     memoryContext(user.id),
     loadAvailability(user.id),
-    getNodes(user.id, { type: 'Settings' }),
   ])
 
   const rejectionContext =
@@ -104,14 +102,10 @@ export async function POST(request: Request) {
 
   // Modules the user has switched off are not even described to the model,
   // so it cannot start filing things into a section they never see.
-  const settings = (settingsNodes[0]?.properties ?? {}) as Partial<Settings>
   // Every enabled module's own prompt section, and nothing from the others:
   // a module that is off is never described, so its types cannot be invented.
   const moduleContext = modulePrompts(settings)
 
-  // The user's clock, from the zone their browser sends — the server's own
-  // is UTC once deployed, which put "today" on the wrong day near midnight.
-  const clock = clockIn(zoneFor(request.headers.get('x-time-zone'), settings.timeZone, settings.timeZoneOverride))
   const weekday = new Date(clock.date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long' })
   const dateContext = `\n\n## Current date\nToday is ${weekday} ${clock.date}, and it is ${fromMinutes(clock.minutes)} where the user is. Always use this exact date for "today". Derive "tomorrow", "next week", etc. from this date. Never use dates from your training data as defaults.`
 

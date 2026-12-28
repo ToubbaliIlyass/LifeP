@@ -13,11 +13,13 @@ import { saveMemories, MEMORY_CATEGORIES } from '@/lib/memory'
 import { identityOf, needsIdentity } from '@/lib/graph/naming'
 import { saveRule } from '@/lib/availability'
 import { logActivity } from '@/lib/day-log'
+import { clearToday } from '@/lib/clear-today'
 import { skipTask } from '@/lib/skip-server'
 import { resolveEvent } from '@/lib/event-status-server'
 import { hiddenTypes, moduleProposeTypes, type ModuleAware } from '@/lib/modules'
 import { replanDay } from '@/lib/schedule-day'
 import { dayView } from '@/lib/day-view'
+import { findByWords } from '@/lib/ai/find'
 import { clockIn, type UserClock } from '@/lib/clock'
 
 /*
@@ -193,16 +195,13 @@ export function buildTools(
 
     searchNodes: tool({
       description:
-        'Search nodes by keyword in their properties. Prefer this over readGraph when you are looking for a specific node by name. Returns compact summaries.',
+        'Find nodes by words in their name, notes or tags: any of the words, in any order, best match first, done ones included. Prefer this over readGraph when you are looking for a specific node. It matches words, not meaning, so put other words for the same thing in the query too ("gym workout training").',
       inputSchema: z.object({
-        query: z.string().describe('Text to search for in node properties'),
+        query: z.string().describe('A few words, with synonyms'),
       }),
       execute: async ({ query }) => {
         const allNodes = await getNodes(user.id)
-        const q = query.toLowerCase()
-        const matches = allNodes.filter((n) =>
-          JSON.stringify(n.properties).toLowerCase().includes(q),
-        )
+        const matches = findByWords(allNodes, query)
         return {
           nodes: matches.slice(0, SEARCH_LIMIT).map(compactNode),
           count: matches.length,
@@ -471,7 +470,12 @@ export function buildTools(
         inputSchema: z.object({
           date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('YYYY-MM-DD; defaults to today'),
         }),
-        execute: async ({ date }) => dayView(user.id, date ?? clockNow().date),
+        execute: async ({ date }) => {
+          const today = clockNow().date
+          const view = await dayView(user.id, date ?? today)
+          // What is open today is not "overdue" on a day still to come, nor on that day at all.
+          return !date || date <= today ? view : { ...view, stillNeedsATime: view.stillNeedsATime.filter((i) => !('overdue' in i)) }
+        },
       }),
     } : {}),
 
@@ -511,6 +515,13 @@ export function buildTools(
         const r = await skipTask(user.id, nodeId, { today: clockNow().date })
         return r.ok ? { skipped: true, wasFor: r.from, nextOn: r.to } : { skipped: false, reason: r.reason }
       },
+    }),
+
+    moveRestOfToday: tool({
+      description:
+        'When the user wants only some of Today: moves every OTHER open to-do on Today to tomorrow, or a repeating one to its next time, in one go. Prayers, Events and what is due today stay by themselves. Only after they said yes to moving the rest, or asked for it themselves; never move them one by one. Returns what went and what stayed.',
+      inputSchema: z.object({ keep: z.array(z.number()).describe('The ids, from "On Today now", of the to-dos they DO want today. Empty only if they want nothing today.') }),
+      execute: async ({ keep }) => clearToday(user.id, keep, clockNow().date),
     }),
 
     resolveEvent: tool({

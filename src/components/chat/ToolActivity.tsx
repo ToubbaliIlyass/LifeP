@@ -206,6 +206,13 @@ export function ToolActivity({ part, onReviewProposals, onOpenDay }: ToolActivit
     )
   }
 
+  if (name === 'moveRestOfToday') {
+    if (pending) return <Row icon={doing('planning')} faint>Clearing the rest of today…</Row>
+    const out = part.output as { moved?: string[]; skipped?: string[] } | undefined
+    const went = [...(out?.moved ?? []), ...(out?.skipped ?? [])]
+    return went.length ? <Row icon={<CalendarDays className={ICON} />}>Off today: {went.join(', ')}</Row> : null
+  }
+
   if (name === 'updateNodeProperties') {
     const props = (input.properties ?? {}) as Record<string, unknown>
     const changed = Object.entries(props)
