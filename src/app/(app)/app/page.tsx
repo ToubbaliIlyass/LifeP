@@ -19,6 +19,7 @@ import { TuckStatus } from '@/components/tuck/TuckStatus'
 import { toastError, toastNote } from '@/lib/toast'
 import { UndoOfferToast } from '@/components/undo/UndoOfferToast'
 import { todayStr } from '@/lib/date'
+import { readLists } from '@/lib/offline-lists'
 import { notifyDataChanged } from '@/lib/dataSignal'
 import { safeGet, safeSet } from '@/lib/storage'
 import { applyTheme, applyMode, storedMode, storedTheme } from '@/lib/themes'
@@ -146,6 +147,8 @@ export default function Home() {
   }, [])
 
   useEffect(() => {
+    // With lists saved here there is something to show: no splash while a dead connection times out.
+    void readLists().then((saved) => { if (saved) setSettingsReady(true) })
     const sent = startSample()
     // The app waits for this to open: on a dead connection, not for long.
     fetch('/api/settings', { cache: 'no-store', signal: AbortSignal.timeout(10_000) })

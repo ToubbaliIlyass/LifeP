@@ -145,6 +145,8 @@ export interface OutboxDeps {
   refused: (op: Op, status: number, error: string | undefined, kept: boolean) => void
   /** Everything sent has landed, or the lists on screen are no longer this account's: load them again. */
   drained: () => void
+  /** Keeps the lists on the device (src/lib/offline-lists.ts). */
+  save?: (d: TodosPayload) => void
 }
 
 export interface Snapshot {
@@ -365,6 +367,7 @@ export class Outbox {
       })
     }
     this.put(ops)
+    this.remember()
     this.answers.get(op.id)?.(body)
     this.answers.delete(op.id)
   }
@@ -400,6 +403,18 @@ export class Outbox {
     if (d.user !== undefined) this.open(d.user)
     this.settle(d.landed ?? [])
     this.put(this.snap.ops.flatMap((o) => (!o.acked || o.acked > since ? [o] : trimmed(o, d))), { data: d })
+    this.remember()
+  }
+
+  /** The lists as the server has them, for opening without it. Waiting changes are stored on their own. */
+  private remember() {
+    const { data, ops } = this.snap
+    if (data) this.d.save?.(applyOps(data, ops.filter((o) => o.acked)))
+  }
+
+  /** Lists saved by an earlier visit, shown until the server answers; never over ones that have. */
+  restore(saved: TodosPayload, today: string) {
+    if (!this.snap.data) this.loaded(0, { ...saved, date: today, landed: [] })
   }
 
   /** What the last request said about the session. */

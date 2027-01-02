@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { notifyDataChanged } from '@/lib/dataSignal'
+import { saveLists } from '@/lib/offline-lists'
 import { NOTHING, Outbox } from '@/lib/outbox'
 import { safeGet, safeRemove } from '@/lib/storage'
 import { toastError } from '@/lib/toast'
@@ -18,6 +19,7 @@ export const outbox = new Outbox({
   online: () => navigator.onLine,
   send: (body, signal, last) => fetch('/api/outbox', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal, keepalive: last }),
   drained: notifyDataChanged,
+  save: saveLists,
   refused: (op, status, error, kept) => {
     const name = `“${op.name}”`
     if (kept && op.local === undefined) toastError('That one was deleted', `${name} was deleted on another device. Your words are still here: change it to add it again, or delete it.`)

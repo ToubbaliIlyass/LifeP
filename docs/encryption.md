@@ -20,7 +20,7 @@ Someone who gets a copy of the database (a leak, a stolen backup, a database tok
 - **Readable in the database:** ids, counts, timestamps; what kind each thing is, what sits in what, proposal status; which fields are set; the approximate length of each value; `archivedAt` and `archiveKeep`; the outbox's change id and device-made id (`SyncOp.op`, `local`); the SHA-256 of each AI token; each device's push service address; the day the last morning summary was sent; the sign-in provider's user id.
 - **The server.** Anyone who controls the running server, its environment variables or the Vercel account can read everything.
 - **AI provider.** Text sent to Tuck, capture, transcription or a connected AI client reaches that provider readable.
-- **The device.** Changes waiting to be sent and drafts are kept in the browser's storage as plain text.
+- **The device.** Changes waiting to be sent, drafts, and a copy of the lists (for opening offline; removed on sign-out) are kept in the browser's storage as plain text.
 - **Sign-in provider.** Supabase holds your name and email.
 - **Exports** (Settings, Data) are plain JSON.
 - **Older copies.** Free pages of the database file until it is rebuilt (step 4 below). Backups and the database host's point-in-time history made before conversion stay readable until they expire.

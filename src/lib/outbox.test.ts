@@ -35,7 +35,8 @@ let disk: Map<string, string>
 let refusals: { op: Op; kept: boolean }[]
 let open: Outbox[] = []
 const store = (): Store => ({ keys: () => [...disk.keys()], get: (k) => disk.get(k) ?? null, set: (k, v) => { disk.set(k, v); return true }, remove: (k) => { disk.delete(k) } })
-beforeEach(() => { net = 'ok'; disk = new Map(); refusals = []; open = [] })
+let saved: TodosPayload | null = null
+beforeEach(() => { net = 'ok'; disk = new Map(); refusals = []; open = []; saved = null })
 
 /** A page: opening another over the same disk is a reload. */
 function page(as = user) {
@@ -44,6 +45,7 @@ function page(as = user) {
     online: () => true,
     refused: (op, _s, _e, kept) => { refusals.push({ op, kept }) },
     drained: () => {},
+    save: (d) => { saved = d },
     send: async (body) => {
       if (net === 'off') throw new Error('offline')
       if (net === '500') return new Response('{}', { status: 500 })
@@ -283,4 +285,46 @@ test('ticking one that was refused sends it again, and the tick after it', async
   await settle(b)
   assert.deepEqual((await named('Back again')).map((n) => (n.properties as { status?: string }).status), ['done'])
   assert.equal(waiting(b).length, 0)
+})
+
+test('saved lists open a page with no connection, as today, with what is waiting over them', async () => {
+  net = 'off'
+  const first = page()
+  first.loaded(first.loadBegins(), { ...EMPTY, user, todos: [{ ...TODO, id: 7, title: 'kept', when: '2026-12-23' }] })
+  first.add(add('made offline'))
+  assert.deepEqual(saved!.todos.map((t) => t.title), ['kept'], 'what is waiting is not saved twice')
+
+  const again = page()
+  again.restore(saved!, '2026-12-24')
+  const { data, ops } = again.snapshot()
+  assert.equal(data!.date, '2026-12-24')
+  assert.deepEqual(applyOps(data!, ops).todos.map((t) => t.title), ['kept', 'made offline'])
+  // Back online, so nothing is left retrying.
+  net = 'ok'
+  await settle(first)
+})
+
+test('saved lists never take the place of ones the server has answered with', () => {
+  const b = page()
+  b.loaded(b.loadBegins(), { ...EMPTY, user, date: '2026-12-24' })
+  b.restore({ ...EMPTY, user, todos: [{ ...TODO, id: 7, title: 'old' }] }, '2026-12-25')
+  assert.deepEqual(b.snapshot().data!.todos, [])
+  assert.equal(b.snapshot().data!.date, '2026-12-24')
+})
+
+test('a change the server took is in the saved lists before any new load', async () => {
+  const b = page()
+  b.loaded(b.loadBegins(), { ...EMPTY, user })
+  b.add(add('landed'))
+  await settle(b)
+  assert.deepEqual(saved!.todos.map((t) => t.title), ['landed'])
+  assert.equal(saved!.todos[0].id, (await named('landed'))[0].id, 'under its real id')
+})
+
+test('another account loading replaces the saved lists', () => {
+  const b = page()
+  b.loaded(b.loadBegins(), { ...EMPTY, user, todos: [{ ...TODO, id: 7, title: 'mine' }] })
+  b.loaded(b.loadBegins(), { ...EMPTY, user: user + 1000 })
+  assert.deepEqual(saved!.todos, [])
+  assert.equal(saved!.user, user + 1000)
 })

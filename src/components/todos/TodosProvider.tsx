@@ -8,6 +8,8 @@ import { toastAsk, toastDismiss, toastNote, toastReminder, toastUndo, type Tone 
 import { lengthChoices, lengthText } from '@/lib/how-long'
 import { useDataChanged } from '@/lib/dataSignal'
 import { outbox, startOutbox, useOutbox } from '@/lib/outbox-client'
+import { readLists } from '@/lib/offline-lists'
+import { counts } from '@/lib/todo-views'
 import { applyOps, eventRows, localId, type Change, type Op } from '@/lib/outbox'
 import { useLiveSync } from '@/lib/useLiveSync'
 import { todayStr } from '@/lib/date'
@@ -182,6 +184,11 @@ export function TodosProvider({ children }: { children: React.ReactNode }) {
   const { data: served, ops, signedOut } = useOutbox()
   const data = useMemo(() => served && applyOps(served, ops), [served, ops])
   useEffect(startOutbox, [])
+  useEffect(() => { void readLists().then((saved) => { if (saved) outbox.restore(saved, todayStr()) }) }, [])
+  // The number on the installed app's icon: what the sidebar counts for Today.
+  useEffect(() => {
+    if (data) void navigator.setAppBadge?.(counts(data.todos, data.lists, todayStr()).today)?.catch(() => {})
+  }, [data])
   const online = useOnline()
   const unsent = useMemo(() => {
     const m = new Map<number, 'waiting' | 'refused'>()
